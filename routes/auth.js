@@ -183,7 +183,7 @@ router.patch('/role', async (req, res) => {
 
   try {
     const result = await db.query(
-      'UPDATE users SET role =  WHERE id =  RETURNING *',
+      'UPDATE users SET role = $1 WHERE id = $2 RETURNING *',
       [role, user_id]
     );
     if (result.rows.length === 0) {
