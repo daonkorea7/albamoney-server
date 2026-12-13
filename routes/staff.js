@@ -35,10 +35,15 @@ router.get('/list/:business_id', async (req, res) => {
             AND EXTRACT(YEAR FROM al.clock_in) = EXTRACT(YEAR FROM CURRENT_DATE)
         ) AS month_hours,
         (
+          -- 지금 근무중 = 오늘(한국시간) 승인된 출근 기록인데 아직 퇴근을 안 찍은 것.
+          -- 날짜·상태 조건이 없으면 몇 달 전 미퇴근 기록 하나로 계속 근무중이 된다.
           SELECT COUNT(*)
           FROM attendance_logs al
           WHERE al.contract_id = sc.id
             AND al.clock_out IS NULL
+            AND al.status = 'approved'
+            AND (al.clock_in AT TIME ZONE 'Asia/Seoul')::date
+                = (now() AT TIME ZONE 'Asia/Seoul')::date
         ) AS working_now,
         (
           SELECT ec.status
