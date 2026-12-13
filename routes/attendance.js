@@ -241,12 +241,16 @@ router.put('/checkout/:id', async (req, res) => {
   }
 });
 
-// ✅ 출퇴근 기록 조회 (이번달)
+// ✅ 출퇴근 기록 조회 (year·month 쿼리로 달 지정, 없으면 이번달)
 router.get('/:contract_id', async (req, res) => {
   try {
     const now = new Date();
-    const year = now.getFullYear();
-    const month = now.getMonth() + 1;
+    const year = Number(req.query.year) || now.getFullYear();
+    const month = Number(req.query.month) || now.getMonth() + 1;
+
+    if (month < 1 || month > 12) {
+      return res.status(400).json({ error: '월은 1~12 사이여야 합니다' });
+    }
 
     const result = await db.query(
       `SELECT * FROM attendance_logs 
