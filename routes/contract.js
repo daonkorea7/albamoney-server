@@ -173,15 +173,30 @@ router.get('/earnings/:contract_id', async (req, res) => {
 // ✅ 플랫폼 수입 수정 (금액/건수/메모 — 날짜는 변경 안 함)
 router.put('/earnings/:id', async (req, res) => {
   const { id } = req.params;
-  const { amount, memo, delivery_count } = req.body;
+  const { amount, memo, delivery_count, earned_date } = req.body;
   const invalid = validateEarningInput(amount, delivery_count);
   if (invalid) return res.status(400).json({ error: invalid });
+  // 날짜도 고칠 수 있게 한다. 배달은 하루에 여러 번 적어서 날짜 착오가 잦은데,
+  // 전에는 날짜를 바꾸려면 지우고 다시 넣어야 했다.
+  // earned_date 를 안 보내면 COALESCE 로 기존 값을 그대로 둔다.
+  if (earned_date !== undefined && earned_date !== null && earned_date !== '') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(earned_date))) {
+      return res.status(400).json({ error: '날짜 형식이 올바르지 않아요 (YYYY-MM-DD)' });
+    }
+  }
   try {
     const result = await db.query(
       `UPDATE platform_earnings
-       SET amount = $1, memo = $2, delivery_count = $3
+       SET amount = $1, memo = $2, delivery_count = $3,
+           earned_date = COALESCE($5::date, earned_date)
        WHERE id = $4 RETURNING *`,
-      [Number(amount), memo || '', normalizeCount(delivery_count), id]
+      [
+        Number(amount),
+        memo || '',
+        normalizeCount(delivery_count),
+        id,
+        earned_date || null,
+      ]
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ error: '기록을 찾을 수 없습니다' });
