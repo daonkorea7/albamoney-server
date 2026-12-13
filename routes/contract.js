@@ -3,6 +3,40 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 
+// ✅ 플랫폼 수입 입력값 검증
+// platform_earnings.amount / delivery_count 는 PostgreSQL integer(최대 21억 4748만)라
+// 그냥 넘기면 DB가 "out of range"로 터지고 앱에는 이유 없는 500만 간다.
+// 여기서 미리 걸러 한국어 메시지와 400으로 돌려준다.
+const PG_INT_MAX = 2147483647;
+
+function validateEarningInput(amount, delivery_count) {
+  if (amount === null || amount === undefined || amount === '') {
+    return '금액을 입력해주세요';
+  }
+  const amt = Number(amount);
+  if (!Number.isFinite(amt) || !Number.isInteger(amt)) {
+    return '금액은 원 단위 정수로 입력해주세요';
+  }
+  if (amt <= 0) return '금액은 0보다 커야 해요';
+  if (amt > PG_INT_MAX) return '금액이 너무 커요 (최대 21억원)';
+
+  if (delivery_count !== null && delivery_count !== undefined && delivery_count !== '') {
+    const cnt = Number(delivery_count);
+    if (!Number.isFinite(cnt) || !Number.isInteger(cnt)) {
+      return '건수는 정수로 입력해주세요';
+    }
+    if (cnt < 0) return '건수는 0 이상이어야 해요';
+    if (cnt > PG_INT_MAX) return '건수가 너무 커요';
+  }
+  return null;
+}
+
+// 빈 문자열도 null로 (integer 컬럼에 ""를 넣으면 터진다)
+function normalizeCount(v) {
+  if (v === null || v === undefined || v === '') return null;
+  return Number(v);
+}
+
 // ✅ 알바처 등록 (직접입력 타입)
 router.post('/workplace/manual', async (req, res) => {
   const { user_id, workplace_name, hourly_wage, work_days, work_start, work_end } = req.body;
@@ -102,11 +136,13 @@ router.delete('/workplace/:contract_id', async (req, res) => {
 // ✅ 플랫폼 수입 등록 (delivery_count = 건수, 선택 입력 → 없으면 null)
 router.post('/earnings', async (req, res) => {
   const { contract_id, earned_date, amount, memo, delivery_count } = req.body;
+  const invalid = validateEarningInput(amount, delivery_count);
+  if (invalid) return res.status(400).json({ error: invalid });
   try {
     const result = await db.query(
       `INSERT INTO platform_earnings (contract_id, earned_date, amount, memo, delivery_count)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [contract_id, earned_date, amount, memo || '', delivery_count ?? null]
+      [contract_id, earned_date, Number(amount), memo || '', normalizeCount(delivery_count)]
     );
     res.json({ success: true, earning: result.rows[0] });
   } catch (err) {
@@ -138,12 +174,14 @@ router.get('/earnings/:contract_id', async (req, res) => {
 router.put('/earnings/:id', async (req, res) => {
   const { id } = req.params;
   const { amount, memo, delivery_count } = req.body;
+  const invalid = validateEarningInput(amount, delivery_count);
+  if (invalid) return res.status(400).json({ error: invalid });
   try {
     const result = await db.query(
       `UPDATE platform_earnings
        SET amount = $1, memo = $2, delivery_count = $3
        WHERE id = $4 RETURNING *`,
-      [amount, memo || '', delivery_count ?? null, id]
+      [Number(amount), memo || '', normalizeCount(delivery_count), id]
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ error: '기록을 찾을 수 없습니다' });
