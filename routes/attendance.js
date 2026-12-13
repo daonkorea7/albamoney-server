@@ -325,6 +325,8 @@ router.put('/approve/:id', async (req, res) => {
             type: 'attendance_approved',
             attendance_id: saved.id,
             contract_id: saved.contract_id,
+            // 알림을 눌러 바로 들어갈 때 화면 제목이 비지 않도록 같이 보낸다
+            workplace_name: parties.workplace_name,
             screen: 'worker/qr-checkin',
           },
         });
@@ -336,6 +338,7 @@ router.put('/approve/:id', async (req, res) => {
             type: 'attendance_rejected',
             attendance_id: saved.id,
             contract_id: saved.contract_id,
+            workplace_name: parties.workplace_name,
             screen: 'worker/qr-checkin',
           },
         });
