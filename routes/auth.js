@@ -167,6 +167,39 @@ router.post('/push-token', async (req, res) => {
   }
 });
 
+// 🔄 역할 전환 (설정 > 모드 전환에서 호출)
+// 사업자가 알바도 하는 경우처럼 드문 상황을 위한 것.
+// 로그인할 때는 역할을 바꾸지 않는다 — 잘못 눌러 권한이 바뀌면 안 되므로
+// 반드시 설정에서 명시적으로 눌러야 한다.
+router.patch('/role', async (req, res) => {
+  const { user_id, role } = req.body;
+
+  if (!user_id || (role !== 'worker' && role !== 'owner')) {
+    return res.status(400).json({
+      success: false,
+      error: 'user_id 와 role(worker|owner)이 필요합니다',
+    });
+  }
+
+  try {
+    const result = await db.query(
+      'UPDATE users SET role =  WHERE id =  RETURNING *',
+      [role, user_id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: '해당 user_id의 사용자를 찾을 수 없습니다',
+      });
+    }
+    console.log(`🔄 역할 전환 - user_id:  → `);
+    res.json({ success: true, user: result.rows[0] });
+  } catch (err) {
+    console.error('❌ 역할 전환 실패:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // 🔕 Push Token 삭제 (앱 로그아웃 시 호출)
 // 지우지 않으면 로그아웃해도 이 기기로 그 계정 알림이 계속 온다.
 router.delete('/push-token/:user_id', async (req, res) => {
