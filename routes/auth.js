@@ -136,6 +136,17 @@ router.post('/push-token', async (req, res) => {
   }
 
   try {
+    // 토큰은 기기 하나에 하나뿐이다. 같은 기기가 다른 계정에 묶여 있으면 먼저 떼어낸다.
+    // (이게 없으면 폰에서 계정을 바꿔도 이전 계정 알림이 계속 이 폰으로 왔다)
+    const freed = await db.query(
+      'UPDATE users SET push_token = NULL WHERE push_token = $1 AND id <> $2 RETURNING id',
+      [push_token, user_id]
+    );
+    if (freed.rows.length > 0) {
+      const ids = freed.rows.map((r) => r.id).join(', ');
+      console.log(`🔕 다른 계정의 같은 기기 토큰 해제 - user_id: ${ids}`);
+    }
+
     const result = await db.query(
       'UPDATE users SET push_token = $1 WHERE id = $2 RETURNING id, push_token',
       [push_token, user_id]
@@ -152,6 +163,32 @@ router.post('/push-token', async (req, res) => {
     res.json({ success: true, user: result.rows[0] });
   } catch (err) {
     console.error('❌ Push Token 저장 실패:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 🔕 Push Token 삭제 (앱 로그아웃 시 호출)
+// 지우지 않으면 로그아웃해도 이 기기로 그 계정 알림이 계속 온다.
+router.delete('/push-token/:user_id', async (req, res) => {
+  const { user_id } = req.params;
+
+  try {
+    const result = await db.query(
+      'UPDATE users SET push_token = NULL WHERE id = $1 RETURNING id',
+      [user_id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: '해당 user_id의 사용자를 찾을 수 없습니다',
+      });
+    }
+
+    console.log(`🔕 Push Token 삭제 완료 - user_id: ${user_id}`);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('❌ Push Token 삭제 실패:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
