@@ -98,8 +98,56 @@ async function authMiddleware(req, res, next) {
   }
 }
 
+/**
+ * 단계적으로 켜기 위한 미들웨어.
+ *
+ * 토큰을 한 번에 강제하면 어딘가 빠진 호출이 있을 때 앱이 통째로 멈춘다.
+ * 그래서 두 단계로 나눈다.
+ *
+ *   1단계(기본)   : 토큰이 없거나 틀려도 통과시키고 기록만 남긴다.
+ *                  로그에 ⚠️ 가 더 이상 안 보이면 앱이 모든 요청에
+ *                  토큰을 제대로 붙이고 있다는 뜻이다.
+ *   2단계(AUTH_ENFORCE=1) : 401 로 막는다.
+ *
+ * 토큰이 유효하면 두 단계 모두 req.firebaseUser 를 채우므로,
+ * 라우트에서 "이 데이터가 이 사람 것인지" 확인하는 데 쓸 수 있다.
+ */
+async function authGuard(req, res, next) {
+  const enforce = process.env.AUTH_ENFORCE === '1';
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+
+  if (!token) {
+    if (enforce) {
+      return res.status(401).json({
+        success: false,
+        error: 'NO_TOKEN',
+        message: '로그인이 필요합니다.',
+      });
+    }
+    console.warn(`⚠️ [인증] 토큰 없는 요청: ${req.method} ${req.originalUrl}`);
+    return next();
+  }
+
+  try {
+    req.firebaseUser = await verifyIdToken(token);
+    return next();
+  } catch (error) {
+    if (enforce) {
+      return res.status(401).json({
+        success: false,
+        error: 'INVALID_TOKEN',
+        message: '로그인이 만료되었어요. 다시 로그인해주세요.',
+      });
+    }
+    console.warn(`⚠️ [인증] 토큰이 유효하지 않음: ${req.method} ${req.originalUrl}`);
+    return next();
+  }
+}
+
 module.exports = {
   initFirebaseAdmin,
   verifyIdToken,
   authMiddleware,
+  authGuard,
 };
