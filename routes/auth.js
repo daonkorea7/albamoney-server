@@ -9,6 +9,20 @@ const { verifyIdToken, authGuard, isEnforcing } = require('../utils/firebaseAdmi
 const { mustBeMe, mustBeMyUid } = require('../utils/ownership');
 
 /**
+ * 전화번호를 한 가지 형태로 맞춘다.
+ *
+ * Firebase 토큰은 +821011111111 로 주는데 그걸 그대로 넣으면
+ * 사장님 화면(staff 목록)에 "+821011111111" 이 그대로 뜬다.
+ * 사람이 읽는 번호는 01011111111 이므로 이쪽으로 통일한다.
+ * 기존에 저장된 행들도 전부 이 형태다.
+ */
+function toLocalPhone(raw) {
+  const d = String(raw || '').replace(/\D/g, '');
+  if (d.startsWith('82')) return '0' + d.slice(2);
+  return d;
+}
+
+/**
  * Placeholder UID 차단 리스트
  * - 출시 후엔 절대 통과되면 안 되는 가짜 UID
  */
@@ -74,7 +88,7 @@ router.post('/login', async (req, res) => {
 
       // 토큰의 phone_number 우선 (변조 방지)
       if (decoded.phone_number) {
-        verifiedPhone = decoded.phone_number;
+        verifiedPhone = toLocalPhone(decoded.phone_number);
       }
       console.log(`✅ ID Token 검증 성공 - UID: ${firebase_uid}, phone: ${verifiedPhone}`);
     } catch (tokenErr) {
@@ -195,7 +209,7 @@ router.post('/push-token', authGuard, mustBeMe(), async (req, res) => {
  */
 router.patch('/phone', authGuard, mustBeMe(), async (req, res) => {
   const { user_id } = req.body;
-  const phone = req.firebaseUser && req.firebaseUser.phone_number;
+  const phone = toLocalPhone(req.firebaseUser && req.firebaseUser.phone_number);
 
   if (!phone) {
     return res.status(400).json({
