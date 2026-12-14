@@ -8,7 +8,7 @@ app.use(cors());
 app.use(express.json());
 
 // Firebase Admin 초기화 (서버 시작 시 1회)
-const { initFirebaseAdmin, authGuard } = require('./utils/firebaseAdmin');
+const { initFirebaseAdmin, authGuard, authStats, isEnforcing } = require('./utils/firebaseAdmin');
 try {
   initFirebaseAdmin();
 } catch (err) {
@@ -33,6 +33,18 @@ app.use('/api/contract-doc', authGuard, require('./routes/contractDoc'));
 app.use('/api/qr', authGuard, require('./routes/qr'));
 app.use('/api/staff', authGuard, require('./routes/staff'));
 app.use('/api/shift', authGuard, require('./routes/shift'));
+
+// 토큰을 강제로 바꾸기 전에 확인하는 용도. 확인이 끝나면 지운다.
+// 사용자 데이터는 담지 않고 "어떤 경로가 토큰 없이 들어왔는지"만 센다.
+app.get('/api/_authstats', (req, res) => {
+  res.json({
+    강제중: isEnforcing(),
+    토큰있음: authStats.ok,
+    토큰없음: authStats.noToken,
+    토큰틀림: authStats.badToken,
+    토큰없이들어온경로: authStats.noTokenPaths,
+  });
+});
 
 // 서버 상태 확인
 app.get('/', (req, res) => {

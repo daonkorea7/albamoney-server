@@ -104,16 +104,30 @@ async function authMiddleware(req, res, next) {
  * 토큰을 한 번에 강제하면 어딘가 빠진 호출이 있을 때 앱이 통째로 멈춘다.
  * 그래서 두 단계로 나눈다.
  *
- *   1단계(기본)   : 토큰이 없거나 틀려도 통과시키고 기록만 남긴다.
- *                  로그에 ⚠️ 가 더 이상 안 보이면 앱이 모든 요청에
- *                  토큰을 제대로 붙이고 있다는 뜻이다.
- *   2단계(AUTH_ENFORCE=1) : 401 로 막는다.
+ *   1단계 : 토큰이 없거나 틀려도 통과시키고 세어 두기만 한다.
+ *           GET /api/_authstats 에서 "토큰 없이 들어온 요청"이
+ *           0 인지 확인한 뒤 다음 단계로 간다.
+ *   2단계 : ENFORCE_AUTH 를 true 로 바꾸면 401 로 막는다.
  *
  * 토큰이 유효하면 두 단계 모두 req.firebaseUser 를 채우므로,
  * 라우트에서 "이 데이터가 이 사람 것인지" 확인하는 데 쓸 수 있다.
  */
+// 토큰을 강제할지. 출시 전에 true 로 바꾼다.
+// 급할 때 배포 없이 끄려면 Railway 에 AUTH_ENFORCE=0 을 넣으면 된다.
+const ENFORCE_AUTH = false;
+
+// 강제로 바꾸기 전에 "정말 모든 요청에 토큰이 붙는지" 눈으로 확인하려고 세어 둔다.
+// Railway 로그를 매번 들여다볼 수 없어서 서버가 직접 알려주게 했다.
+// 확인이 끝나면 이것과 /api/_authstats 는 지운다.
+const authStats = { ok: 0, noToken: 0, badToken: 0, noTokenPaths: {} };
+
+function isEnforcing() {
+  if (process.env.AUTH_ENFORCE === '0') return false;
+  return ENFORCE_AUTH || process.env.AUTH_ENFORCE === '1';
+}
+
 async function authGuard(req, res, next) {
-  const enforce = process.env.AUTH_ENFORCE === '1';
+  const enforce = isEnforcing();
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
 
@@ -125,12 +139,16 @@ async function authGuard(req, res, next) {
         message: '로그인이 필요합니다.',
       });
     }
-    console.warn(`⚠️ [인증] 토큰 없는 요청: ${req.method} ${req.originalUrl}`);
+    authStats.noToken++;
+    const key = `${req.method} ${req.path}`;
+    authStats.noTokenPaths[key] = (authStats.noTokenPaths[key] || 0) + 1;
+    console.warn(`⚠️ [인증] 토큰 없는 요청: ${key}`);
     return next();
   }
 
   try {
     req.firebaseUser = await verifyIdToken(token);
+    authStats.ok++;
     return next();
   } catch (error) {
     if (enforce) {
@@ -140,7 +158,8 @@ async function authGuard(req, res, next) {
         message: '로그인이 만료되었어요. 다시 로그인해주세요.',
       });
     }
-    console.warn(`⚠️ [인증] 토큰이 유효하지 않음: ${req.method} ${req.originalUrl}`);
+    authStats.badToken++;
+    console.warn(`⚠️ [인증] 토큰이 유효하지 않음: ${req.method} ${req.path}`);
     return next();
   }
 }
@@ -150,4 +169,6 @@ module.exports = {
   verifyIdToken,
   authMiddleware,
   authGuard,
+  authStats,
+  isEnforcing,
 };
