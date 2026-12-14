@@ -99,27 +99,16 @@ async function authMiddleware(req, res, next) {
 }
 
 /**
- * 단계적으로 켜기 위한 미들웨어.
+ * 로그인한 사람만 들어오게 막는 미들웨어. index.js 에서 /api/auth 를 뺀
+ * 모든 라우터에 걸려 있다.
  *
- * 토큰을 한 번에 강제하면 어딘가 빠진 호출이 있을 때 앱이 통째로 멈춘다.
- * 그래서 두 단계로 나눈다.
- *
- *   1단계 : 토큰이 없거나 틀려도 통과시키고 세어 두기만 한다.
- *           GET /api/_authstats 에서 "토큰 없이 들어온 요청"이
- *           0 인지 확인한 뒤 다음 단계로 간다.
- *   2단계 : ENFORCE_AUTH 를 true 로 바꾸면 401 로 막는다.
- *
- * 토큰이 유효하면 두 단계 모두 req.firebaseUser 를 채우므로,
- * 라우트에서 "이 데이터가 이 사람 것인지" 확인하는 데 쓸 수 있다.
+ * 통과하면 req.firebaseUser 에 토큰 주인이 담기므로, 라우트에서
+ * "이 데이터가 이 사람 것인지" 확인하는 데 쓸 수 있다. (아직 안 쓴다)
  */
-// 토큰을 강제할지. 출시 전에 true 로 바꾼다.
-// 급할 때 배포 없이 끄려면 Railway 에 AUTH_ENFORCE=0 을 넣으면 된다.
+// 무언가 잘못돼 앱이 통째로 막히면, Railway 환경변수에 AUTH_ENFORCE=0 을
+// 넣어 배포 없이 끌 수 있다. 끈 동안은 누구나 남의 데이터를 볼 수 있으니
+// 원인을 고치고 바로 지울 것.
 const ENFORCE_AUTH = true;
-
-// 강제로 바꾸기 전에 "정말 모든 요청에 토큰이 붙는지" 눈으로 확인하려고 세어 둔다.
-// Railway 로그를 매번 들여다볼 수 없어서 서버가 직접 알려주게 했다.
-// 확인이 끝나면 이것과 /api/_authstats 는 지운다.
-const authStats = { ok: 0, noToken: 0, badToken: 0, noTokenPaths: {} };
 
 function isEnforcing() {
   if (process.env.AUTH_ENFORCE === '0') return false;
@@ -139,16 +128,12 @@ async function authGuard(req, res, next) {
         message: '로그인이 필요합니다.',
       });
     }
-    authStats.noToken++;
-    const key = `${req.method} ${req.path}`;
-    authStats.noTokenPaths[key] = (authStats.noTokenPaths[key] || 0) + 1;
-    console.warn(`⚠️ [인증] 토큰 없는 요청: ${key}`);
+    console.warn(`⚠️ [인증] 토큰 없는 요청: ${req.method} ${req.path}`);
     return next();
   }
 
   try {
     req.firebaseUser = await verifyIdToken(token);
-    authStats.ok++;
     return next();
   } catch (error) {
     if (enforce) {
@@ -158,7 +143,6 @@ async function authGuard(req, res, next) {
         message: '로그인이 만료되었어요. 다시 로그인해주세요.',
       });
     }
-    authStats.badToken++;
     console.warn(`⚠️ [인증] 토큰이 유효하지 않음: ${req.method} ${req.path}`);
     return next();
   }
@@ -169,6 +153,5 @@ module.exports = {
   verifyIdToken,
   authMiddleware,
   authGuard,
-  authStats,
   isEnforcing,
 };
