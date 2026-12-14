@@ -1,11 +1,12 @@
 // server/routes/shift.js
 const express = require('express');
 const router = express.Router();
+const { mustOwnShift, mustOwnWorkplace } = require('../utils/ownership');
 const db = require('../db');
 
 // ✅ 사업장의 시간대 목록 조회
 // GET /api/shift/list/:workplace_id
-router.get('/list/:workplace_id', async (req, res) => {
+router.get('/list/:workplace_id', mustOwnWorkplace(), async (req, res) => {
   try {
     const { workplace_id } = req.params;
     const result = await db.query(
@@ -24,7 +25,7 @@ router.get('/list/:workplace_id', async (req, res) => {
 // ✅ 시간대 추가
 // POST /api/shift/create
 // Body: { workplace_id, name, start_time, end_time, max_workers }
-router.post('/create', async (req, res) => {
+router.post('/create', mustOwnWorkplace(), async (req, res) => {
   try {
     const { workplace_id, name, start_time, end_time, max_workers } = req.body;
 
@@ -52,7 +53,7 @@ router.post('/create', async (req, res) => {
 // ✅ 시간대 수정
 // PUT /api/shift/:shift_id
 // Body: { name, start_time, end_time, max_workers }
-router.put('/:shift_id', async (req, res) => {
+router.put('/:shift_id', mustOwnShift(), async (req, res) => {
   try {
     const { shift_id } = req.params;
     const { name, start_time, end_time, max_workers } = req.body;
@@ -78,7 +79,7 @@ router.put('/:shift_id', async (req, res) => {
 
 // ✅ 시간대 삭제
 // DELETE /api/shift/:shift_id
-router.delete('/:shift_id', async (req, res) => {
+router.delete('/:shift_id', mustOwnShift(), async (req, res) => {
   try {
     const { shift_id } = req.params;
 

@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
+const { mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
 const pool = require('../db');
 
 // 1. 내 사업장에 등록된 알바생 목록 조회 (시간대 + 계약 상태 포함)
-router.get('/list/:business_id', async (req, res) => {
+router.get('/list/:business_id', mustOwnBusiness(), async (req, res) => {
   try {
     const { business_id } = req.params;
 
@@ -68,7 +69,7 @@ router.get('/list/:business_id', async (req, res) => {
 });
 
 // 2. 알바생 상세 정보 조회 (이번달 출퇴근 기록 + 시간대 포함)
-router.get('/detail/:contract_id', async (req, res) => {
+router.get('/detail/:contract_id', mustTouchContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
 
@@ -113,7 +114,7 @@ router.get('/detail/:contract_id', async (req, res) => {
 });
 
 // 3. 알바생 상태 변경 (active / inactive)
-router.put('/status/:contract_id', async (req, res) => {
+router.put('/status/:contract_id', mustTouchContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
     const { status } = req.body;
@@ -137,7 +138,7 @@ router.put('/status/:contract_id', async (req, res) => {
 });
 
 // 4. 알바생 시간대 배정/변경/해제 (신규 v9)
-router.put('/shift/:contract_id', async (req, res) => {
+router.put('/shift/:contract_id', mustTouchContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
     const { shift_id } = req.body;  // null이면 자유 근무로 해제
@@ -189,7 +190,7 @@ router.put('/shift/:contract_id', async (req, res) => {
 //    PUT /api/staff/wage/:contract_id   body: { hourly_wage }
 //    QR로 연결된 알바생은 시급이 0으로 시작하므로 사업자가 여기서 설정
 // =========================================================
-router.put('/wage/:contract_id', async (req, res) => {
+router.put('/wage/:contract_id', mustTouchContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
     const { hourly_wage } = req.body;
@@ -228,7 +229,7 @@ router.put('/wage/:contract_id', async (req, res) => {
 });
 
 // 5. 알바생 해고 (계약 삭제)
-router.delete('/:contract_id', async (req, res) => {
+router.delete('/:contract_id', mustTouchContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
 
@@ -250,7 +251,7 @@ router.delete('/:contract_id', async (req, res) => {
 //          이번달 급여·원천징수 / 승인 대기 / 오늘 출퇴근 현황 목록
 //    ※ '오늘' / '이번달'은 한국시간(Asia/Seoul) 기준
 // =========================================================
-router.get('/dashboard/:business_id', async (req, res) => {
+router.get('/dashboard/:business_id', mustOwnBusiness(), async (req, res) => {
   try {
     const { business_id } = req.params;
 
@@ -355,7 +356,7 @@ router.get('/dashboard/:business_id', async (req, res) => {
 //    - 알바생별 급여 + 합계(총지급 / 원천징수 3.3% / 실지급) 반환
 //    - '이번달' 판정은 한국시간(Asia/Seoul) 기준
 // =========================================================
-router.get('/payroll/:business_id', async (req, res) => {
+router.get('/payroll/:business_id', mustOwnBusiness(), async (req, res) => {
   try {
     const { business_id } = req.params;
     const y = parseInt(req.query.year, 10) || new Date().getFullYear();

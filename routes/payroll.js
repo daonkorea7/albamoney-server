@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { mustBeMe, mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
 
@@ -42,7 +43,7 @@ function calcPay(hours, hourly_wage) {
 // =========================================================
 // (기존) 월별 급여 계산 및 저장 - 레거시
 // =========================================================
-router.post('/calculate', async (req, res) => {
+router.post('/calculate', mustTouchContract(), async (req, res) => {
   const { contract_id, year, month, hourly_wage } = req.body;
   try {
     const logs = await db.query(`
@@ -79,7 +80,7 @@ router.post('/calculate', async (req, res) => {
 });
 
 // (기존) 급여 조회
-router.get('/:contract_id/:year/:month', async (req, res) => {
+router.get('/:contract_id/:year/:month', mustTouchContract(), async (req, res) => {
   const { contract_id, year, month } = req.params;
   try {
     const result = await db.query(
@@ -98,7 +99,7 @@ router.get('/:contract_id/:year/:month', async (req, res) => {
 //   - 급여관리와 동일 계산(인정시간 × 시급, round)
 //   - 각 알바생의 sent_at으로 발송여부 표시
 // =========================================================
-router.get('/owner-list/:business_id', async (req, res) => {
+router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
   try {
     const { business_id } = req.params;
     const y = parseInt(req.query.year, 10) || new Date().getFullYear();
@@ -179,7 +180,7 @@ router.get('/owner-list/:business_id', async (req, res) => {
 //   - 각 계약 급여 계산(급여관리와 동일) → payroll_summaries 저장 + sent_at = now()
 //   - 알바생에게 푸시(best-effort; 실패해도 발송은 성공 처리)
 // =========================================================
-router.post('/send', async (req, res) => {
+router.post('/send', mustOwnBusiness(), async (req, res) => {
   const { business_id, year, month, contract_ids } = req.body;
   if (!Array.isArray(contract_ids) || contract_ids.length === 0) {
     return res.status(400).json({ success: false, error: '발송 대상이 없습니다' });
@@ -242,7 +243,7 @@ router.post('/send', async (req, res) => {
 //   GET /api/payroll/worker-list/:user_id
 //   - sent_at 있는 것만 (실제 발송된 명세서)
 // =========================================================
-router.get('/worker-list/:user_id', async (req, res) => {
+router.get('/worker-list/:user_id', mustBeMe(), async (req, res) => {
   try {
     const { user_id } = req.params;
     const result = await db.query(`
@@ -280,7 +281,7 @@ router.get('/worker-list/:user_id', async (req, res) => {
 // 🆕 [v15] 알바생: 명세서 1장 상세 (+ 근무기록)
 //   GET /api/payroll/worker-detail/:contract_id/:year/:month
 // =========================================================
-router.get('/worker-detail/:contract_id/:year/:month', async (req, res) => {
+router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), async (req, res) => {
   try {
     const { contract_id, year, month } = req.params;
 

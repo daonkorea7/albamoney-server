@@ -1,6 +1,7 @@
 // server/routes/contract.js
 const express = require('express');
 const router = express.Router();
+const { mustBeContractWorker, mustBeMe, mustOwnEarning, mustOwnWorkplace, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 
 // ✅ 플랫폼 수입 입력값 검증
@@ -38,7 +39,7 @@ function normalizeCount(v) {
 }
 
 // ✅ 알바처 등록 (직접입력 타입)
-router.post('/workplace/manual', async (req, res) => {
+router.post('/workplace/manual', mustBeMe(), async (req, res) => {
   const { user_id, workplace_name, hourly_wage, work_days, work_start, work_end } = req.body;
   try {
     const result = await db.query(
@@ -56,7 +57,7 @@ router.post('/workplace/manual', async (req, res) => {
 });
 
 // ✅ 알바처 등록 (플랫폼 타입)
-router.post('/workplace/platform', async (req, res) => {
+router.post('/workplace/platform', mustBeMe(), async (req, res) => {
   const { user_id, workplace_name, platform_type } = req.body;
   try {
     const result = await db.query(
@@ -74,7 +75,7 @@ router.post('/workplace/platform', async (req, res) => {
 });
 
 // ✅ 알바처 목록 조회 (workplaces JOIN으로 attendance_mode 포함)
-router.get('/workplace/list/:user_id', async (req, res) => {
+router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
   const { user_id } = req.params;
   try {
     const result = await db.query(
@@ -123,7 +124,7 @@ router.get('/workplace/list/:user_id', async (req, res) => {
 });
 
 // ✅ 알바처 삭제 (비활성화)
-router.delete('/workplace/:contract_id', async (req, res) => {
+router.delete('/workplace/:contract_id', mustTouchContract(), async (req, res) => {
   const { contract_id } = req.params;
   try {
     await db.query(`UPDATE staff_contracts SET status = 'inactive' WHERE id = $1`, [contract_id]);
@@ -134,7 +135,7 @@ router.delete('/workplace/:contract_id', async (req, res) => {
 });
 
 // ✅ 플랫폼 수입 등록 (delivery_count = 건수, 선택 입력 → 없으면 null)
-router.post('/earnings', async (req, res) => {
+router.post('/earnings', mustBeContractWorker(), async (req, res) => {
   const { contract_id, earned_date, amount, memo, delivery_count } = req.body;
   const invalid = validateEarningInput(amount, delivery_count);
   if (invalid) return res.status(400).json({ error: invalid });
@@ -152,7 +153,7 @@ router.post('/earnings', async (req, res) => {
 });
 
 // ✅ 플랫폼 수입 목록 조회 (SELECT * 이므로 delivery_count 자동 포함)
-router.get('/earnings/:contract_id', async (req, res) => {
+router.get('/earnings/:contract_id', mustBeContractWorker(), async (req, res) => {
   const { contract_id } = req.params;
   const { year, month } = req.query;
   try {
@@ -171,7 +172,7 @@ router.get('/earnings/:contract_id', async (req, res) => {
 });
 
 // ✅ 플랫폼 수입 수정 (금액/건수/메모 — 날짜는 변경 안 함)
-router.put('/earnings/:id', async (req, res) => {
+router.put('/earnings/:id', mustOwnEarning(), async (req, res) => {
   const { id } = req.params;
   const { amount, memo, delivery_count, earned_date } = req.body;
   const invalid = validateEarningInput(amount, delivery_count);
@@ -209,7 +210,7 @@ router.put('/earnings/:id', async (req, res) => {
 });
 
 // ✅ 플랫폼 수입 삭제 (DB에서 실제 삭제)
-router.delete('/earnings/:id', async (req, res) => {
+router.delete('/earnings/:id', mustOwnEarning(), async (req, res) => {
   const { id } = req.params;
   try {
     await db.query(`DELETE FROM platform_earnings WHERE id = $1`, [id]);
@@ -221,7 +222,7 @@ router.delete('/earnings/:id', async (req, res) => {
 });
 
 // ✅ 이번달 수입 합산 API
-router.get('/income/monthly/:user_id', async (req, res) => {
+router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
   const { user_id } = req.params;
   const { year, month } = req.query;
 
@@ -368,7 +369,7 @@ router.get('/income/monthly/:user_id', async (req, res) => {
 //   → home 화면 금액과 100% 일치 (QR=approved, manual=non-rejected, 실제 clock 시간 기준)
 // - 추가로 일별 출퇴근 상세(records) 함께 반환 (상세 기록 표시용)
 // =========================================================
-router.get('/income/detail/:user_id', async (req, res) => {
+router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
   const { user_id } = req.params;
   const { year, month } = req.query;
 
@@ -528,7 +529,7 @@ router.get('/income/detail/:user_id', async (req, res) => {
 });
 
 // 기존 근로계약 API
-router.post('/', async (req, res) => {
+router.post('/', mustOwnWorkplace(), async (req, res) => {
   const { user_id, workplace_id, hourly_wage, work_days } = req.body;
   try {
     const result = await db.query(
@@ -542,7 +543,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-router.get('/worker/:user_id', async (req, res) => {
+router.get('/worker/:user_id', mustBeMe(), async (req, res) => {
   try {
     const result = await db.query(
       `SELECT sc.*, w.name as workplace_name FROM staff_contracts sc
@@ -556,7 +557,7 @@ router.get('/worker/:user_id', async (req, res) => {
   }
 });
 
-router.get('/owner/:workplace_id', async (req, res) => {
+router.get('/owner/:workplace_id', mustOwnWorkplace(), async (req, res) => {
   try {
     const result = await db.query(
       `SELECT sc.*, u.name as worker_name FROM staff_contracts sc
@@ -572,7 +573,7 @@ router.get('/owner/:workplace_id', async (req, res) => {
 
 
 // ✅ 알바처 수정 (시급 / 이름 — 온 필드만 업데이트)
-router.put('/workplace/:contract_id', async (req, res) => {
+router.put('/workplace/:contract_id', mustTouchContract(), async (req, res) => {
   const { contract_id } = req.params;
   const { hourly_wage, workplace_name } = req.body;
   try {

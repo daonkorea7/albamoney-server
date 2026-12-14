@@ -1,6 +1,7 @@
 // server/routes/attendance.js
 const express = require('express');
 const router = express.Router();
+const { mustBeMe, mustOwnBusiness, mustTouchAttendance, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
 
@@ -109,7 +110,7 @@ async function getAttendanceParties(attendance_id) {
 }
 
 // ✅ 출근 체크
-router.post('/checkin', async (req, res) => {
+router.post('/checkin', mustTouchContract(), async (req, res) => {
   const { contract_id, method, clock_in } = req.body;
   try {
     const clockInTime = clock_in || new Date().toISOString();
@@ -167,7 +168,7 @@ router.post('/checkin', async (req, res) => {
 });
 
 // ✅ 퇴근 체크
-router.put('/checkout/:id', async (req, res) => {
+router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
   const { clock_out, clock_out_time, status } = req.body;
   try {
     let clockOutTime;
@@ -242,7 +243,7 @@ router.put('/checkout/:id', async (req, res) => {
 });
 
 // ✅ 출퇴근 기록 조회 (year·month 쿼리로 달 지정, 없으면 이번달)
-router.get('/:contract_id', async (req, res) => {
+router.get('/:contract_id', mustTouchContract(), async (req, res) => {
   try {
     const now = new Date();
     const year = Number(req.query.year) || now.getFullYear();
@@ -268,7 +269,7 @@ router.get('/:contract_id', async (req, res) => {
 });
 
 // ✅ 수동 출퇴근 승인/거절 (v10: 시간 결정 옵션 추가)
-router.put('/approve/:id', async (req, res) => {
+router.put('/approve/:id', mustTouchAttendance(), async (req, res) => {
   const { status, clock_in_decision, clock_out_decision } = req.body;
   try {
     const logResult = await db.query(
@@ -353,7 +354,7 @@ router.put('/approve/:id', async (req, res) => {
 });
 
 // ✅ 날짜+시간 지정 출퇴근 저장 (수동 출퇴근 요청도 여기로 옴)
-router.post('/save-day', async (req, res) => {
+router.post('/save-day', mustTouchContract(), async (req, res) => {
   const { contract_id, date, clock_in_time, clock_out_time, status } = req.body;
   try {
     if (!clock_in_time) {
@@ -436,7 +437,7 @@ router.post('/save-day', async (req, res) => {
 });
 
 // ✅ 승인 대기 + 처리 완료 출퇴근 목록 조회 (사업자용)
-router.get('/pending/:business_id', async (req, res) => {
+router.get('/pending/:business_id', mustOwnBusiness(), async (req, res) => {
   try {
     const { business_id } = req.params;
 
@@ -501,7 +502,7 @@ router.get('/pending/:business_id', async (req, res) => {
 // - 기간 필터는 한국시간(Asia/Seoul) 기준
 // 반환: { total_pay, tax(3.3%), net_pay, workplaces[], records[] }
 // =========================================================
-router.get('/income/:user_id', async (req, res) => {
+router.get('/income/:user_id', mustBeMe(), async (req, res) => {
   try {
     const { user_id } = req.params;
     const period = ['day', 'week', 'month'].includes(req.query.period)

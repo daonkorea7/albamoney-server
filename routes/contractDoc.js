@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { mustBeMe, mustTouchContract, mustOwnBusiness, mustTouchEmploymentDoc, mustBeDocWorker } = require('../utils/ownership');
 const pool = require('../db');
 
 // =========================================================
@@ -19,7 +20,7 @@ const pool = require('../db');
 //    }
 //    → 작성과 동시에 'sent' 상태로 발송 (알바생 서명 대기)
 // -----------------------------------------------------
-router.post('/send', async (req, res) => {
+router.post('/send', mustOwnBusiness(), async (req, res) => {
   try {
     const {
       staff_contract_id,
@@ -85,7 +86,7 @@ router.post('/send', async (req, res) => {
 //      signature_type: 'draw'(손서명) / 'checkbox'(체크동의)
 //    → status 'signed' + signed_at 기록
 // -----------------------------------------------------
-router.put('/sign/:contract_id', async (req, res) => {
+router.put('/sign/:contract_id', mustBeDocWorker(), async (req, res) => {
   try {
     const { contract_id } = req.params;
     const { signature_data, signature_type } = req.body;
@@ -130,7 +131,7 @@ router.put('/sign/:contract_id', async (req, res) => {
 //    GET /api/contract-doc/worker/:user_id
 //    → 이 알바생에게 발송된 계약서들 (사업장명 포함)
 // -----------------------------------------------------
-router.get('/worker/:user_id', async (req, res) => {
+router.get('/worker/:user_id', mustBeMe(), async (req, res) => {
   try {
     const { user_id } = req.params;
 
@@ -155,7 +156,7 @@ router.get('/worker/:user_id', async (req, res) => {
 // 4. [공용] 계약서 상세 조회 (한 건)
 //    GET /api/contract-doc/detail/:contract_id
 // -----------------------------------------------------
-router.get('/detail/:contract_id', async (req, res) => {
+router.get('/detail/:contract_id', mustTouchEmploymentDoc(), async (req, res) => {
   try {
     const { contract_id } = req.params;
 
@@ -190,7 +191,7 @@ router.get('/detail/:contract_id', async (req, res) => {
 //    GET /api/contract-doc/by-staff/:staff_contract_id
 //    → staff 화면에서 알바생 한 명의 최신 계약서 상태/내용 확인용
 // -----------------------------------------------------
-router.get('/by-staff/:staff_contract_id', async (req, res) => {
+router.get('/by-staff/:staff_contract_id', mustTouchContract('staff_contract_id'), async (req, res) => {
   try {
     const { staff_contract_id } = req.params;
 

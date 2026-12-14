@@ -1,6 +1,7 @@
 // server/routes/qr.js
 const express = require('express');
 const router = express.Router();
+const { mustBeMe, mustOwnWorkplace } = require('../utils/ownership');
 const db = require('../db');
 const crypto = require('crypto');
 
@@ -49,7 +50,7 @@ async function createWorkplace({
 }
 
 // ✅ 사업자 등록 또는 조회 (+ 본점 자동 생성)
-router.post('/business/register', async (req, res) => {
+router.post('/business/register', mustBeMe(), async (req, res) => {
   const { user_id, business_name, business_number } = req.body;
   try {
     if (!user_id) {
@@ -118,7 +119,7 @@ router.post('/business/register', async (req, res) => {
 });
 
 // ✅ 사업자 정보 조회
-router.get('/business/:user_id', async (req, res) => {
+router.get('/business/:user_id', mustBeMe(), async (req, res) => {
   try {
     const result = await db.query(
       `SELECT b.*, 
@@ -138,7 +139,7 @@ router.get('/business/:user_id', async (req, res) => {
 
 // ✅ 사업장(지점) + QR 코드 발급 (Grace Period 포함)
 //    🔧 여기서 만드는 건 전부 지점 → is_main = false
-router.post('/workplace/create', async (req, res) => {
+router.post('/workplace/create', mustBeMe(), async (req, res) => {
   const { 
     user_id, 
     workplace_name, 
@@ -194,7 +195,7 @@ router.post('/workplace/create', async (req, res) => {
 
 // ✅ 사업장 목록 조회 (Grace Period 자동 포함)
 //    🔧 본점이 항상 맨 위로 오도록 정렬 (is_main DESC → 생성순)
-router.get('/workplace/list/:user_id', async (req, res) => {
+router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
   try {
     const result = await db.query(
       `SELECT w.*,
@@ -213,7 +214,7 @@ router.get('/workplace/list/:user_id', async (req, res) => {
 });
 
 // ✅ 사업장 출퇴근 방식 변경
-router.put('/workplace/:workplace_id/mode', async (req, res) => {
+router.put('/workplace/:workplace_id/mode', mustOwnWorkplace(), async (req, res) => {
   try {
     const { workplace_id } = req.params;
     const { attendance_mode } = req.body;
@@ -251,7 +252,7 @@ router.put('/workplace/:workplace_id/mode', async (req, res) => {
 // ✅ 사업장 Grace Period 변경
 // PUT /api/qr/workplace/:workplace_id/grace
 // Body: { grace_enabled: boolean, grace_minutes: number }
-router.put('/workplace/:workplace_id/grace', async (req, res) => {
+router.put('/workplace/:workplace_id/grace', mustOwnWorkplace(), async (req, res) => {
   try {
     const { workplace_id } = req.params;
     const { grace_enabled, grace_minutes } = req.body;
@@ -286,7 +287,7 @@ router.put('/workplace/:workplace_id/grace', async (req, res) => {
 // PUT /api/qr/workplace/:workplace_id/name
 // Body: { name: string, user_id: number }
 // 🔧 본점도 따로 이름 변경 가능 (정책 B안). 단, 상호명 수정 시엔 본점이 자동 동기화됨(3단계).
-router.put('/workplace/:workplace_id/name', async (req, res) => {
+router.put('/workplace/:workplace_id/name', mustOwnWorkplace(), async (req, res) => {
   try {
     const { workplace_id } = req.params;
     const { name, user_id } = req.body;
@@ -335,7 +336,7 @@ router.put('/workplace/:workplace_id/name', async (req, res) => {
 });
 
 // ✅ QR 스캔으로 알바처 연결 (알바생용)
-router.post('/workplace/connect', async (req, res) => {
+router.post('/workplace/connect', mustBeMe(), async (req, res) => {
   const { user_id, workplace_id, qr_code, shift_id } = req.body;
   try {
     const wpResult = await db.query(

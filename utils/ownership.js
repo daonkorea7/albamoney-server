@@ -1,0 +1,226 @@
+/**
+ * 소유권(인가) 검사
+ *
+ * authGuard 가 "로그인한 사람인지"를 본다면, 여기는 "이 데이터가 그 사람 것인지"를 본다.
+ * 둘은 다른 문제다. 전에는 로그인만 하면 user_id 숫자를 바꿔서
+ * 남의 급여·시급·알바생 명단을 그대로 볼 수 있었다.
+ *
+ * 쓰는 법 — 라우트 앞에 끼워 넣는다:
+ *   router.get('/list/:business_id', mustOwnBusiness(), async (req, res) => { ... })
+ *
+ * 통과하면 req.me 에 { id, role } 이 담긴다.
+ *
+ * 테이블 관계:
+ *   users.id ← businesses.owner_id ← workplaces.business_id ← staff_contracts.workplace_id
+ *   staff_contracts.user_id 는 그 계약으로 일하는 알바생
+ *   (직접입력·플랫폼 알바처는 workplace_id 가 NULL 이라 사장님이 없다. 알바생 본인만 주인)
+ */
+
+const pool = require('../db');
+
+/** 토큰 주인을 users 에서 찾는다. 한 요청에 한 번만 조회한다. */
+async function loadMe(req) {
+  if (req.me !== undefined) return req.me;
+  const uid = req.firebaseUser && req.firebaseUser.uid;
+  if (!uid) {
+    req.me = null;
+    return null;
+  }
+  const r = await pool.query('SELECT id, role FROM users WHERE firebase_uid = $1', [uid]);
+  req.me = r.rows[0] || null;
+  return req.me;
+}
+
+function deny(res, message) {
+  return res.status(403).json({
+    success: false,
+    error: 'FORBIDDEN',
+    message: message || '접근 권한이 없어요.',
+  });
+}
+
+/**
+ * 검사 함수를 미들웨어로 감싼다.
+ * check 가 true 를 주면 통과, false 면 403, 던지면 500.
+ */
+function guard(check, message) {
+  return async (req, res, next) => {
+    try {
+      const me = await loadMe(req);
+      if (!me) return deny(res, '로그인 정보를 찾을 수 없어요. 다시 로그인해주세요.');
+      const ok = await check(req, me);
+      if (!ok) return deny(res, message);
+      return next();
+    } catch (err) {
+      console.error('[소유권] 검사 중 오류:', err.message);
+      return res.status(500).json({ success: false, error: '권한 확인 중 문제가 생겼어요.' });
+    }
+  };
+}
+
+/** 어디서 값을 꺼낼지. 주소(params) 를 먼저 보고 없으면 본문(body) 을 본다. */
+function pick(req, name) {
+  const v = (req.params && req.params[name]) ?? (req.body && req.body[name]);
+  return v === undefined || v === null || v === '' ? null : Number(v);
+}
+
+/** 그 user_id 가 나 자신인지 */
+function mustBeMe(name = 'user_id') {
+  return guard((req, me) => pick(req, name) === me.id);
+}
+
+/** 그 firebase_uid 가 내 토큰의 uid 인지 */
+function mustBeMyUid(name = 'firebase_uid') {
+  return guard((req) => req.params[name] === req.firebaseUser.uid);
+}
+
+/** 내가 그 사업장의 사장인지 */
+function mustOwnBusiness(name = 'business_id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query('SELECT 1 FROM businesses WHERE id = $1 AND owner_id = $2', [id, me.id]);
+    return r.rowCount > 0;
+  });
+}
+
+/** 내가 그 매장(workplace) 을 가진 사장인지 */
+function mustOwnWorkplace(name = 'workplace_id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query(
+      `SELECT 1 FROM workplaces w
+       JOIN businesses b ON w.business_id = b.id
+       WHERE w.id = $1 AND b.owner_id = $2`,
+      [id, me.id]
+    );
+    return r.rowCount > 0;
+  });
+}
+
+/**
+ * 그 계약(staff_contracts)에 관계된 사람인지.
+ * 알바생 본인이거나, 그 계약이 걸린 매장의 사장이면 통과.
+ */
+async function canTouchContract(contractId, me) {
+  if (contractId === null) return false;
+  const r = await pool.query(
+    `SELECT sc.user_id, b.owner_id
+     FROM staff_contracts sc
+     LEFT JOIN workplaces w ON sc.workplace_id = w.id
+     LEFT JOIN businesses b ON w.business_id = b.id
+     WHERE sc.id = $1`,
+    [contractId]
+  );
+  if (r.rowCount === 0) return false;
+  const row = r.rows[0];
+  return row.user_id === me.id || row.owner_id === me.id;
+}
+
+function mustTouchContract(name = 'contract_id') {
+  return guard((req, me) => canTouchContract(pick(req, name), me));
+}
+
+/** 그 계약의 알바생 본인만 (사장님은 안 됨 — 플랫폼 수입 등) */
+function mustBeContractWorker(name = 'contract_id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query('SELECT 1 FROM staff_contracts WHERE id = $1 AND user_id = $2', [id, me.id]);
+    return r.rowCount > 0;
+  });
+}
+
+/** 출퇴근 기록 한 건 — 그 기록이 걸린 계약으로 판단 */
+function mustTouchAttendance(name = 'id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query('SELECT contract_id FROM attendance_logs WHERE id = $1', [id]);
+    if (r.rowCount === 0) return false;
+    return canTouchContract(r.rows[0].contract_id, me);
+  });
+}
+
+/** 플랫폼 수입 한 건 — 알바생 본인만 */
+function mustOwnEarning(name = 'id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query(
+      `SELECT 1 FROM platform_earnings pe
+       JOIN staff_contracts sc ON pe.contract_id = sc.id
+       WHERE pe.id = $1 AND sc.user_id = $2`,
+      [id, me.id]
+    );
+    return r.rowCount > 0;
+  });
+}
+
+/**
+ * 근로계약서(employment_contracts) — staff_contracts 와 id 체계가 다르니 섞지 말 것.
+ * 받은 알바생 본인이거나 보낸 사업장의 사장이면 통과.
+ */
+function mustTouchEmploymentDoc(name = 'contract_id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query(
+      `SELECT ec.worker_user_id, b.owner_id
+       FROM employment_contracts ec
+       LEFT JOIN businesses b ON ec.business_id = b.id
+       WHERE ec.id = $1`,
+      [id]
+    );
+    if (r.rowCount === 0) return false;
+    return r.rows[0].worker_user_id === me.id || r.rows[0].owner_id === me.id;
+  });
+}
+
+/** 근로계약서에 서명 — 받은 알바생 본인만 (사장님이 대신 서명하면 안 된다) */
+function mustBeDocWorker(name = 'contract_id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query(
+      'SELECT 1 FROM employment_contracts WHERE id = $1 AND worker_user_id = $2',
+      [id, me.id]
+    );
+    return r.rowCount > 0;
+  });
+}
+
+/** 근무 시간대(shift) — 그 매장의 사장만 */
+function mustOwnShift(name = 'shift_id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query(
+      `SELECT 1 FROM workplace_shifts s
+       JOIN workplaces w ON s.workplace_id = w.id
+       JOIN businesses b ON w.business_id = b.id
+       WHERE s.id = $1 AND b.owner_id = $2`,
+      [id, me.id]
+    );
+    return r.rowCount > 0;
+  });
+}
+
+module.exports = {
+  loadMe,
+  deny,
+  guard,
+  canTouchContract,
+  mustBeMe,
+  mustBeMyUid,
+  mustOwnBusiness,
+  mustOwnWorkplace,
+  mustTouchContract,
+  mustBeContractWorker,
+  mustTouchAttendance,
+  mustOwnEarning,
+  mustOwnShift,
+  mustTouchEmploymentDoc,
+  mustBeDocWorker,
+};

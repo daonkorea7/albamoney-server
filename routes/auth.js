@@ -1,7 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
-const { verifyIdToken } = require('../utils/firebaseAdmin');
+const { verifyIdToken, authGuard, isEnforcing } = require('../utils/firebaseAdmin');
+// 로그인 라우터라 전체에는 authGuard 를 걸 수 없다(로그인 전에는 토큰이 없으니까).
+// 하지만 아래 몇 개는 "이미 로그인한 사람"이 쓰는 것이라 따로 건다.
+// 특히 push-token 은 남의 user_id 로 내 기기를 등록하면 그 사람 알림을
+// 내가 받게 되고, role 은 남의 권한을 바꿀 수 있었다.
+const { mustBeMe, mustBeMyUid } = require('../utils/ownership');
 
 /**
  * Placeholder UID 차단 리스트
@@ -80,10 +85,17 @@ router.post('/login', async (req, res) => {
         message: '유효하지 않은 인증 토큰입니다.',
       });
     }
+  } else if (isEnforcing()) {
+    // 토큰 없이 아무 firebase_uid 나 보내면 그 사람 계정 정보(이름·역할·전화번호)가
+    // 그대로 돌아왔다. 앱은 Firebase 인증을 마친 뒤에 여기를 부르므로 토큰은 항상 있다.
+    console.warn(`⛔ ID Token 없는 로그인 요청 차단 - UID: ${firebase_uid}`);
+    return res.status(401).json({
+      success: false,
+      error: 'NO_TOKEN',
+      message: '인증 정보가 없어요. 처음부터 다시 로그인해주세요.',
+    });
   } else {
-    // 토큰 없을 때: 경고만 하고 진행 (개발 편의를 위해)
-    // ⚠️ 출시 전에는 이 분기를 제거하고 토큰을 강제해야 함
-    console.warn(`⚠️ ID Token 없이 로그인 요청 - UID: ${firebase_uid} (개발 모드)`);
+    console.warn(`⚠️ ID Token 없이 로그인 요청 - UID: ${firebase_uid} (차단 꺼짐)`);
   }
 
   try {
@@ -112,7 +124,7 @@ router.post('/login', async (req, res) => {
 });
 
 // 유저 정보 조회
-router.get('/:firebase_uid', async (req, res) => {
+router.get('/:firebase_uid', authGuard, mustBeMyUid(), async (req, res) => {
   try {
     const result = await db.query(
       'SELECT * FROM users WHERE firebase_uid = $1',
@@ -125,7 +137,7 @@ router.get('/:firebase_uid', async (req, res) => {
 });
 
 // 🔔 Push Token 저장 (앱 로그인 시 호출)
-router.post('/push-token', async (req, res) => {
+router.post('/push-token', authGuard, mustBeMe(), async (req, res) => {
   const { user_id, push_token } = req.body;
 
   if (!user_id || !push_token) {
@@ -171,7 +183,7 @@ router.post('/push-token', async (req, res) => {
 // 사업자가 알바도 하는 경우처럼 드문 상황을 위한 것.
 // 로그인할 때는 역할을 바꾸지 않는다 — 잘못 눌러 권한이 바뀌면 안 되므로
 // 반드시 설정에서 명시적으로 눌러야 한다.
-router.patch('/role', async (req, res) => {
+router.patch('/role', authGuard, mustBeMe(), async (req, res) => {
   const { user_id, role } = req.body;
 
   if (!user_id || (role !== 'worker' && role !== 'owner')) {
@@ -202,7 +214,7 @@ router.patch('/role', async (req, res) => {
 
 // 🔕 Push Token 삭제 (앱 로그아웃 시 호출)
 // 지우지 않으면 로그아웃해도 이 기기로 그 계정 알림이 계속 온다.
-router.delete('/push-token/:user_id', async (req, res) => {
+router.delete('/push-token/:user_id', authGuard, mustBeMe(), async (req, res) => {
   const { user_id } = req.params;
 
   try {
