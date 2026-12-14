@@ -114,7 +114,7 @@ async function authMiddleware(req, res, next) {
  */
 // 토큰을 강제할지. 출시 전에 true 로 바꾼다.
 // 급할 때 배포 없이 끄려면 Railway 에 AUTH_ENFORCE=0 을 넣으면 된다.
-const ENFORCE_AUTH = false;
+const ENFORCE_AUTH = true;
 
 // 강제로 바꾸기 전에 "정말 모든 요청에 토큰이 붙는지" 눈으로 확인하려고 세어 둔다.
 // Railway 로그를 매번 들여다볼 수 없어서 서버가 직접 알려주게 했다.
