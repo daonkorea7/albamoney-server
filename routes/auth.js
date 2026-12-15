@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { verifyIdToken, authGuard, isEnforcing } = require('../utils/firebaseAdmin');
+const admin = require('firebase-admin');
 // 로그인 라우터라 전체에는 authGuard 를 걸 수 없다(로그인 전에는 토큰이 없으니까).
 // 하지만 아래 몇 개는 "이미 로그인한 사람"이 쓰는 것이라 따로 건다.
 // 특히 push-token 은 남의 user_id 로 내 기기를 등록하면 그 사람 알림을
@@ -287,6 +288,117 @@ router.delete('/push-token/:user_id', authGuard, mustBeMe(), async (req, res) =>
   } catch (err) {
     console.error('❌ Push Token 삭제 실패:', err);
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// =========================================================
+// 계정 삭제 (탈퇴)
+//   DELETE /api/auth/account/:user_id
+//
+// users 행을 통째로 지우지 않는다. 지우면 상대방의 법정 보존 기록이
+// 같이 끊긴다 — 사장님은 근로계약서·임금대장을 3년 보관할 의무가 있고
+// (근로기준법 제42조), 알바생은 지난 급여명세서를 볼 수 있어야 한다.
+// 그래서 개인정보만 지우고(익명화) 탈퇴 표시를 남긴다.
+//
+// 지우는 것 / 남기는 것은 개인정보처리방침에 적은 그대로다.
+// 바꿀 때는 mobile/utils/legalContent.ts 도 같이 고칠 것.
+// =========================================================
+router.delete('/account/:user_id', authGuard, mustBeMe(), async (req, res) => {
+  const user_id = Number(req.params.user_id);
+  const client = await db.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    const meQ = await client.query(
+      'SELECT id, role, firebase_uid, deleted_at FROM users WHERE id = $1',
+      [user_id]
+    );
+    if (meQ.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, error: '사용자를 찾을 수 없습니다' });
+    }
+    const me = meQ.rows[0];
+    if (me.deleted_at) {
+      await client.query('ROLLBACK');
+      return res.json({ success: true, already: true });
+    }
+
+    if (me.role === 'owner') {
+      // 사장님: 알바생들의 기록은 남겨야 하므로 사업장을 지우지 않는다.
+      // 대신 사업자 고유정보를 지우고, 고용 관계를 끝내고, QR 을 막는다.
+      await client.query(
+        'UPDATE businesses SET biz_number = NULL, hometax_token = NULL WHERE owner_id = $1',
+        [user_id]
+      );
+      await client.query(`
+        UPDATE staff_contracts SET status = 'ended'
+         WHERE workplace_id IN (
+           SELECT w.id FROM workplaces w
+           JOIN businesses b ON w.business_id = b.id
+          WHERE b.owner_id = $1
+         )
+      `, [user_id]);
+      // QR 을 비워 더는 새로 연결되지 않게 한다
+      await client.query(`
+        UPDATE workplaces SET qr_code = NULL
+         WHERE business_id IN (SELECT id FROM businesses WHERE owner_id = $1)
+      `, [user_id]);
+    } else {
+      // 알바생: 사장님이 없는 일자리(직접입력·플랫폼)는 본인만의 기록이라
+      // 남길 이유가 없다. 통째로 지운다.
+      const soloQ = await client.query(
+        'SELECT id FROM staff_contracts WHERE user_id = $1 AND workplace_id IS NULL',
+        [user_id]
+      );
+      const soloIds = soloQ.rows.map((r) => r.id);
+      if (soloIds.length > 0) {
+        await client.query('DELETE FROM platform_earnings WHERE contract_id = ANY($1::int[])', [soloIds]);
+        await client.query('DELETE FROM attendance_logs   WHERE contract_id = ANY($1::int[])', [soloIds]);
+        await client.query('DELETE FROM payroll_summaries WHERE contract_id = ANY($1::int[])', [soloIds]);
+        await client.query('DELETE FROM staff_contracts   WHERE id = ANY($1::int[])', [soloIds]);
+      }
+      // 사장님이 있는 일자리는 남긴다(사장님의 보존 의무). 다만 더는 일하지 않는다.
+      await client.query(
+        "UPDATE staff_contracts SET status = 'ended' WHERE user_id = $1 AND workplace_id IS NOT NULL",
+        [user_id]
+      );
+    }
+
+    // 개인정보 지우기.
+    // firebase_uid 는 UNIQUE NOT NULL 이라 비울 수 없다. 실제 uid 와 절대
+    // 겹치지 않는 값으로 바꿔 둬야 같은 번호로 다시 가입했을 때 옛 계정이
+    // 되살아나지 않고 새 계정이 만들어진다.
+    await client.query(`
+      UPDATE users
+         SET name = '탈퇴한 사용자',
+             phone = NULL,
+             push_token = NULL,
+             firebase_uid = 'deleted:' || id,
+             deleted_at = NOW()
+       WHERE id = $1
+    `, [user_id]);
+
+    await client.query('COMMIT');
+
+    // Firebase 계정도 지운다. 안 지우면 그 번호가 계속 묶여 있어
+    // 같은 번호로 다시 가입할 수 없다.
+    // Admin SDK 라 재로그인(requires-recent-login) 없이 지울 수 있다.
+    try {
+      await admin.auth().deleteUser(me.firebase_uid);
+    } catch (e) {
+      // 이미 없거나 지우지 못해도 DB 쪽은 끝났다. 로그만 남긴다.
+      console.error('[계정삭제] Firebase 계정 삭제 실패:', me.firebase_uid, e.message);
+    }
+
+    console.log('🗑️ 계정 삭제 완료 - user_id:', user_id, 'role:', me.role);
+    res.json({ success: true });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('account delete error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  } finally {
+    client.release();
   }
 });
 

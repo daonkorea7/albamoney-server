@@ -40,7 +40,21 @@ app.get('/', (req, res) => {
   res.json({ message: '알바머니 서버 정상 작동 중 🟢' });
 });
 
+// 뜰 때 한 번 스키마를 맞춘다.
+// 로컬에 운영 DB 접속이 없어 migrate.js 를 손으로 돌릴 수 없다.
+// ADD COLUMN IF NOT EXISTS 라 몇 번 돌아도 안전하다.
+async function ensureSchema() {
+  const db = require('./db');
+  try {
+    await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP');
+    console.log('✅ 스키마 확인 완료');
+  } catch (err) {
+    console.error('⚠️ 스키마 확인 실패(서버는 계속 뜬다):', err.message);
+  }
+}
+
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`✅ 서버 실행 중: http://localhost:${PORT}`);
+  await ensureSchema();
 });

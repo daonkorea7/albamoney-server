@@ -16,3 +16,7 @@ CREATE TABLE IF NOT EXISTS platform_earnings (
   memo TEXT,
   created_at TIMESTAMP DEFAULT NOW()
 );
+-- 계정 삭제 (v34)
+-- users 행은 지우지 않는다. 지우면 상대방(사장님/알바생)의 법정 보존 기록인
+-- 근로계약서·임금대장이 같이 끊긴다. 개인정보만 지우고 탈퇴 표시를 남긴다.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
