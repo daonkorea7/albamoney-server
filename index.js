@@ -33,6 +33,7 @@ app.use('/api/contract-doc', authGuard, require('./routes/contractDoc'));
 app.use('/api/qr', authGuard, require('./routes/qr'));
 app.use('/api/staff', authGuard, require('./routes/staff'));
 app.use('/api/shift', authGuard, require('./routes/shift'));
+app.use('/api/tax', authGuard, require('./routes/tax'));
 
 // 서버 상태 확인
 app.get('/', (req, res) => {
