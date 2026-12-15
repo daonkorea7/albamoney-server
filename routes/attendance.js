@@ -594,4 +594,66 @@ router.get('/income/:user_id', mustBeMe(), async (req, res) => {
   }
 });
 
+
+/**
+ * 출퇴근 기록 삭제
+ *
+ * 날짜를 잘못 골라 입력하면 save-day 로는 못 지운다(같은 날짜를 덮어쓸 뿐이고,
+ * 사장님의 "거절" 은 승인 전에만 된다). 그래서 잘못 들어간 행이 영원히 남았다.
+ *
+ * 누가 지울 수 있나:
+ *  - 사장님이 있는 일자리: 승인 전(pending/rejected)이면 알바생·사장님 둘 다,
+ *    승인된 기록은 사장님만. 승인된 근무를 알바생이 혼자 없애면 임금 다툼이 된다
+ *  - 사장님이 없는 일자리(직접입력·플랫폼, workplace_id NULL): 본인 기록이니 알바생이 전부
+ *  - 급여명세서가 이미 나간 달은 누구도 못 지운다. 지우면 보낸 명세서와 숫자가 어긋난다
+ */
+router.delete('/:id', mustTouchAttendance(), async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const logQ = await db.query(
+      `SELECT al.id, al.status, al.clock_in,
+              sc.id AS contract_id, sc.user_id AS worker_id, sc.workplace_id,
+              EXTRACT(YEAR  FROM (al.clock_in AT TIME ZONE 'Asia/Seoul'))::int AS kst_year,
+              EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul'))::int AS kst_month
+         FROM attendance_logs al
+         JOIN staff_contracts sc ON al.contract_id = sc.id
+        WHERE al.id = $1`,
+      [id]
+    );
+    if (logQ.rows.length === 0) {
+      return res.status(404).json({ success: false, message: '없는 기록이에요.' });
+    }
+    const log = logQ.rows[0];
+    const iAmWorker = req.me && req.me.id === log.worker_id;
+    const hasOwner = log.workplace_id !== null;
+
+    // 승인된 기록은 사장님만 (사장님이 있는 일자리일 때)
+    if (hasOwner && log.status === 'approved' && iAmWorker) {
+      return res.status(403).json({
+        success: false,
+        message: '이미 승인된 근무는 사장님만 지울 수 있어요. 사장님께 말씀해 주세요.',
+      });
+    }
+
+    // 급여명세서가 나간 달이면 막는다
+    const paidQ = await db.query(
+      `SELECT 1 FROM payroll_summaries
+        WHERE contract_id = $1 AND year = $2 AND month = $3 AND sent_at IS NOT NULL`,
+      [log.contract_id, log.kst_year, log.kst_month]
+    );
+    if (paidQ.rows.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `${log.kst_month}월 급여명세서가 이미 나가서 지울 수 없어요.`,
+      });
+    }
+
+    await db.query('DELETE FROM attendance_logs WHERE id = $1', [id]);
+    res.json({ success: true, deleted_id: id });
+  } catch (err) {
+    console.error('출퇴근 기록 삭제 error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 module.exports = router;
