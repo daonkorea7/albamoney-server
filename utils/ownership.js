@@ -188,7 +188,8 @@ function mustTouchEmploymentDoc(name = 'contract_id') {
        WHERE ec.id = $1`,
       [id]
     );
-    if (r.rowCount === 0) return false;
+    // 권한 문제가 아니라 계약서가 없는 것이다 → 404 (v39 의 그 구분)
+    if (r.rowCount === 0) return '이미 지워진 계약서예요';
     return r.rows[0].worker_user_id === me.id || r.rows[0].owner_id === me.id;
   });
 }

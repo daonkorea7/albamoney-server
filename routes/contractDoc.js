@@ -283,4 +283,67 @@ router.get('/by-staff/:staff_contract_id', mustTouchContract('staff_contract_id'
   }
 });
 
+// -----------------------------------------------------
+// 6. [사업자] 계약서 회수 (서명 전만)
+//    DELETE /api/contract-doc/:contract_id
+//
+// 근로계약서는 법적 문서다. 누가 지울 수 있는지를 좁게 잡았다.
+//  - 서명 전('sent'): 사장님만. 잘못 쓴 계약서를 회수하는 것이다
+//  - 서명 후('signed'): 아무도 못 지운다. 양쪽이 합의한 문서이고,
+//    사장님에게는 3년 보관 의무가 있다(근로기준법 제42조).
+//    지울 수 있게 하면 알바생은 "계약서를 받은 적 없다" 는 말에
+//    맞설 증거를 잃는다
+//  - 알바생은 못 지운다. 받은 계약서는 본인에게 증거다
+// -----------------------------------------------------
+router.delete('/:contract_id', mustTouchEmploymentDoc('contract_id'), async (req, res) => {
+  try {
+    const { contract_id } = req.params;
+
+    const r = await pool.query(`
+      SELECT ec.id, ec.status, ec.worker_user_id, ec.workplace_name, b.owner_id
+      FROM employment_contracts ec
+      JOIN businesses b ON ec.business_id = b.id
+      WHERE ec.id = $1
+    `, [contract_id]);
+
+    if (r.rows.length === 0) {
+      return res.status(404).json({ success: false, message: '이미 지워진 계약서예요' });
+    }
+    const doc = r.rows[0];
+
+    if (Number(doc.owner_id) !== Number(req.me.id)) {
+      return res.status(403).json({
+        success: false,
+        error: 'FORBIDDEN',
+        message: '계약서는 보낸 사장님만 회수할 수 있어요',
+      });
+    }
+
+    if (doc.status === 'signed') {
+      return res.status(400).json({
+        success: false,
+        message: '서명이 끝난 계약서는 지울 수 없어요',
+      });
+    }
+
+    await pool.query('DELETE FROM employment_contracts WHERE id = $1', [contract_id]);
+
+    // 받은 계약서가 말없이 사라지면 알바생이 혼란스럽다 (v38 삭제 알림과 같은 이유)
+    try {
+      await sendPushToUser(pool, doc.worker_user_id, {
+        title: '📄 근로계약서가 회수됐어요',
+        body: `${doc.workplace_name || '일하는 곳'}에서 보낸 계약서를 사장님이 거뒀어요`,
+        data: { type: 'contract_deleted', screen: 'worker/documents' },
+      });
+    } catch (e) {
+      console.warn('계약서 회수 푸시 실패:', e.message);
+    }
+
+    res.json({ success: true, deleted_id: Number(contract_id) });
+  } catch (err) {
+    console.error('계약서 회수 에러:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 module.exports = router;
