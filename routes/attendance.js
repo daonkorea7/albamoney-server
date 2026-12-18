@@ -614,7 +614,8 @@ router.delete('/:id', mustTouchAttendance(), async (req, res) => {
       `SELECT al.id, al.status, al.clock_in,
               sc.id AS contract_id, sc.user_id AS worker_id, sc.workplace_id,
               EXTRACT(YEAR  FROM (al.clock_in AT TIME ZONE 'Asia/Seoul'))::int AS kst_year,
-              EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul'))::int AS kst_month
+              EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul'))::int AS kst_month,
+              EXTRACT(DAY   FROM (al.clock_in AT TIME ZONE 'Asia/Seoul'))::int AS kst_day
          FROM attendance_logs al
          JOIN staff_contracts sc ON al.contract_id = sc.id
         WHERE al.id = $1`,
@@ -648,7 +649,29 @@ router.delete('/:id', mustTouchAttendance(), async (req, res) => {
       });
     }
 
+    // 알림에 쓸 정보는 지우기 전에 모아 둔다 (행이 사라지면 못 찾는다)
+    const parties = hasOwner && !iAmWorker ? await getAttendanceParties(id) : null;
+
     await db.query('DELETE FROM attendance_logs WHERE id = $1', [id]);
+
+    // 사장님이 남의 근무를 지웠을 때만 알린다.
+    // 급여에서 빠지는 일이라 모르고 넘어가면 나중에 임금 다툼이 된다.
+    // (알바생이 자기 기록을 지우는 건 본인이 아는 일이라 알리지 않는다)
+    if (parties && parties.worker_id) {
+      const dateLabel = `${log.kst_month}.${log.kst_day}`;
+      await sendPushToUser(db, parties.worker_id, {
+        title: '🗑 출퇴근 기록이 삭제됐어요',
+        body: `${parties.workplace_name}의 ${dateLabel} 기록을 사장님이 지웠어요`,
+        data: {
+          type: 'attendance_deleted',
+          contract_id: log.contract_id,
+          // 알림을 눌러 바로 들어갈 때 화면 제목이 비지 않도록 같이 보낸다
+          workplace_name: parties.workplace_name,
+          screen: 'worker/qr-checkin',
+        },
+      });
+    }
+
     res.json({ success: true, deleted_id: id });
   } catch (err) {
     console.error('출퇴근 기록 삭제 error:', err);
