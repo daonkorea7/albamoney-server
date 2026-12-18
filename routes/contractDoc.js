@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { mustBeMe, mustTouchContract, mustOwnBusiness, mustTouchEmploymentDoc, mustBeDocWorker } = require('../utils/ownership');
 const pool = require('../db');
+const { sendPushToUser } = require('../utils/push');
 
 // =========================================================
 // 근로계약서 발송·서명 API (employment_contracts 테이블)
@@ -42,6 +43,32 @@ router.post('/send', mustOwnBusiness(), async (req, res) => {
       });
     }
 
+    // 받는 사람이 정말 이 사업장 알바생인지 확인한다.
+    // mustOwnBusiness 는 "내 사업장인가" 만 보므로 여기서 막지 않으면
+    // 사장님 토큰으로 아무 user_id 에나 가짜 근로계약서를 보낼 수 있다.
+    // (v24 에서 라우트 50곳에 소유권을 걸 때 빠졌던 곳)
+    const own = await pool.query(`
+      SELECT sc.user_id
+      FROM staff_contracts sc
+      JOIN workplaces w ON sc.workplace_id = w.id
+      WHERE sc.id = $1 AND w.business_id = $2
+    `, [staff_contract_id, business_id]);
+
+    if (own.rows.length === 0) {
+      return res.status(403).json({
+        success: false,
+        error: 'FORBIDDEN',
+        message: '이 사업장의 알바생이 아니에요',
+      });
+    }
+    if (Number(own.rows[0].user_id) !== Number(worker_user_id)) {
+      return res.status(403).json({
+        success: false,
+        error: 'FORBIDDEN',
+        message: '계약서를 받을 알바생이 맞지 않아요',
+      });
+    }
+
     const result = await pool.query(`
       INSERT INTO employment_contracts (
         staff_contract_id, business_id, worker_user_id,
@@ -68,9 +95,29 @@ router.post('/send', mustOwnBusiness(), async (req, res) => {
       job_description || null,
     ]);
 
+    const saved = result.rows[0];
+
+    // 보내도 알바생이 모르면 소용이 없다. 근로계약서는 법적 문서인데
+    // 전에는 알림이 없어서 알바생이 문서 탭에 직접 들어가야 발견했다.
+    try {
+      await sendPushToUser(pool, worker_user_id, {
+        title: '📄 근로계약서가 도착했어요',
+        body: `${saved.workplace_name || '일하는 곳'}에서 보냈어요 · 확인 후 서명해 주세요`,
+        data: {
+          type: 'contract_sent',
+          // employment_contracts.id 다. staff_contracts.id 와 섞지 말 것 (v24)
+          contract_id: saved.id,
+          workplace_name: saved.workplace_name,
+          screen: 'worker/contract',
+        },
+      });
+    } catch (e) {
+      console.warn('계약서 발송 푸시 실패:', e.message);
+    }
+
     res.json({
       success: true,
-      contract: result.rows[0],
+      contract: saved,
       message: '근로계약서를 발송했어요',
     });
   } catch (err) {
@@ -115,9 +162,32 @@ router.put('/sign/:contract_id', mustBeDocWorker(), async (req, res) => {
       });
     }
 
+    const signed = result.rows[0];
+
+    // 서명했는데 사장님이 모르면 계약이 끝났는지 확인하러 매번 들어와야 한다.
+    const owner = await pool.query(
+      'SELECT owner_id FROM businesses WHERE id = $1',
+      [signed.business_id]
+    );
+    if (owner.rows.length > 0) {
+      try {
+        await sendPushToUser(pool, owner.rows[0].owner_id, {
+          title: '✍️ 근로계약서에 서명했어요',
+          body: `${signed.worker_name || '알바생'}님이 ${signed.workplace_name || ''} 계약서에 서명했어요`,
+          data: {
+            type: 'contract_signed',
+            contract_id: signed.id,
+            screen: 'owner/documents',
+          },
+        });
+      } catch (e) {
+        console.warn('계약서 서명 푸시 실패:', e.message);
+      }
+    }
+
     res.json({
       success: true,
-      contract: result.rows[0],
+      contract: signed,
       message: '서명이 완료됐어요',
     });
   } catch (err) {
