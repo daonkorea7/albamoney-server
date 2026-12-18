@@ -39,9 +39,22 @@ function deny(res, message) {
   });
 }
 
+function gone(res, message) {
+  return res.status(404).json({
+    success: false,
+    error: 'NOT_FOUND',
+    message: message || '찾을 수 없어요.',
+  });
+}
+
 /**
  * 검사 함수를 미들웨어로 감싼다.
  * check 가 true 를 주면 통과, false 면 403, 던지면 500.
+ *
+ * **문자열을 주면 404 와 그 문구다.** 자원이 아예 없을 때 쓴다 —
+ * 403 "접근 권한이 없어요" 는 틀린 말이고(권한 문제가 아니다),
+ * 사용자에게 무엇을 해야 할지도 알려주지 못한다.
+ * 실제로 알바생이 지운 요청을 사장님이 승인하려 하면 403 이 떴다.
  */
 function guard(check, message) {
   return async (req, res, next) => {
@@ -49,6 +62,7 @@ function guard(check, message) {
       const me = await loadMe(req);
       if (!me) return deny(res, '로그인 정보를 찾을 수 없어요. 다시 로그인해주세요.');
       const ok = await check(req, me);
+      if (typeof ok === 'string') return gone(res, ok);
       if (!ok) return deny(res, message);
       return next();
     } catch (err) {
@@ -138,7 +152,8 @@ function mustTouchAttendance(name = 'id') {
     const id = pick(req, name);
     if (id === null) return false;
     const r = await pool.query('SELECT contract_id FROM attendance_logs WHERE id = $1', [id]);
-    if (r.rowCount === 0) return false;
+    // 권한 문제가 아니라 기록이 없는 것이다 → 404 (위 guard 설명 참고)
+    if (r.rowCount === 0) return '이미 지워진 기록이에요';
     return canTouchContract(r.rows[0].contract_id, me);
   });
 }
