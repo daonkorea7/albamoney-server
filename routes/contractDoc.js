@@ -145,20 +145,34 @@ router.put('/sign/:contract_id', mustBeDocWorker(), async (req, res) => {
       });
     }
 
+    // 이미 서명한 계약서에 다시 서명하면 signed_at 이 덮어써진다.
+    // 법적 문서의 서명 날짜가 바뀌는 것이라 막는다.
+    // (WHERE 에 status 조건을 넣어 두 요청이 겹쳐도 한 번만 통과한다)
     const result = await pool.query(`
       UPDATE employment_contracts
       SET status = 'signed',
           signed_at = now(),
           signature_data = $1,
           signature_type = $2
-      WHERE id = $3
+      WHERE id = $3 AND status <> 'signed'
       RETURNING *
     `, [signature_data, signature_type, contract_id]);
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
+      // 없는 것인지, 이미 서명된 것인지 갈라서 알려준다 (v39 의 그 구분)
+      const cur = await pool.query(
+        'SELECT status FROM employment_contracts WHERE id = $1',
+        [contract_id]
+      );
+      if (cur.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: '이미 지워진 계약서예요',
+        });
+      }
+      return res.status(400).json({
         success: false,
-        error: '계약서를 찾을 수 없어요',
+        message: '이미 서명을 마친 계약서예요',
       });
     }
 
