@@ -110,12 +110,58 @@ async function getAttendanceParties(attendance_id) {
   }
 }
 
+/**
+ * QR 출근의 증거를 확인하고 저장할 status 를 정한다.
+ *
+ *  - 사장님이 없는 일자리(직접입력·플랫폼, workplace_id 가 NULL):
+ *    QR 자체가 없다. 본인 기록이라 본인이 곧 승인자다 (v24 의 그 구분)
+ *  - QR 출근: 그 매장의 qr_code 와 맞아야 approved. 틀리면 거부한다 —
+ *    pending 으로 넘기면 "QR 을 찍었는데 승인 대기" 가 돼서 왜 그런지
+ *    알 수 없다. 틀렸다고 말해 주는 쪽이 낫다
+ *  - 그 밖(method 가 qr 이 아님): 수동 입력은 save-day 로 가야 한다.
+ *    이 길로 들어오면 **승인 대기**로 둔다. 승인 없이 급여에 들어가는
+ *    경로를 하나도 남기지 않기 위해서다
+ */
+async function resolveCheckinStatus(contract_id, method, qr_code) {
+  const r = await db.query(
+    `SELECT w.id AS workplace_id, w.qr_code
+       FROM staff_contracts sc
+       LEFT JOIN workplaces w ON sc.workplace_id = w.id
+      WHERE sc.id = $1`,
+    [contract_id]
+  );
+  const row = r.rows[0];
+  if (!row || row.workplace_id === null) return { status: 'approved' };
+
+  if (method !== 'qr') return { status: 'pending' };
+
+  if (!qr_code || qr_code !== row.qr_code) {
+    return { error: '이 일하는 곳의 QR 코드가 아니에요. 매장에 붙은 QR 을 찍어 주세요.' };
+  }
+  return { status: 'approved' };
+}
+
 // ✅ 출근 체크
 router.post('/checkin', mustTouchContract(), async (req, res) => {
-  const { contract_id, method, clock_in } = req.body;
+  const { contract_id, method, clock_in, qr_code } = req.body;
   try {
     const clockInTime = clock_in || new Date().toISOString();
     const today = new Date().toISOString().substring(0, 10);
+
+    // 🔒 QR 출근은 "매장에 있다는 증거" 라 바로 승인된다. 그 증거를
+    //    **서버가 확인해야** 한다.
+    //
+    // ⚠️ 전에는 status 가 하드코딩 'approved' 이고 method 를 본문에서
+    //    받기만 했다. 앱도 스캔한 값을 보지 않아서 **아무 QR 이나 찍으면
+    //    출근이 됐고**, 토큰만 있으면 QR 없이도 만들 수 있었다.
+    //    출근만으로는 급여에 안 잡히지만 퇴근을 찍으면 들어간다.
+    //
+    //    매장 qr_code 는 crypto.randomBytes(16) 이라 추측할 수 없다.
+    //    이미 /qr/workplace/connect 가 쓰는 그 대조를 여기서도 한다.
+    const checkinStatus = await resolveCheckinStatus(contract_id, method, qr_code);
+    if (checkinStatus.error) {
+      return res.status(400).json({ error: 'BAD_QR', message: checkinStatus.error });
+    }
 
     const existing = await db.query(
       `SELECT id FROM attendance_logs 
@@ -137,9 +183,9 @@ router.post('/checkin', mustTouchContract(), async (req, res) => {
         (contract_id, clock_in, method, status, 
          scheduled_clock_in, scheduled_clock_out,
          billable_clock_in, is_late)
-       VALUES ($1, $2, $3, 'approved', $4, $5, $6, $7) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) 
        RETURNING *`,
-      [contract_id, clockInTime, method || 'manual', 
+      [contract_id, clockInTime, method || 'manual', checkinStatus.status,
        scheduled_in, scheduled_out, 
        billable.billable_in, billable.is_late]
     );
@@ -170,7 +216,7 @@ router.post('/checkin', mustTouchContract(), async (req, res) => {
 
 // ✅ 퇴근 체크
 router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
-  const { clock_out, clock_out_time, status } = req.body;
+  const { clock_out, clock_out_time, status, method, qr_code } = req.body;
   try {
     let clockOutTime;
     if (clock_out_time) {
@@ -196,15 +242,50 @@ router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
       log.scheduled_clock_in, log.scheduled_clock_out
     );
 
+    // 🔒 누가 status 를 정하는가 — save-day 와 같은 규칙이다.
+    //
+    // ⚠️ 전에는 본문의 status 를 그대로 썼다. 그래서 알바생이 **승인 대기
+    //    중인 출근에 퇴근을 찍으면서 `status: 'approved'` 를 같이 보내면
+    //    승인된 근무가 그대로 완성됐다.** 퇴근까지 있는 승인된 기록은
+    //    급여에 바로 들어간다.
+    const ctx = await db.query(
+      `SELECT b.owner_id, w.id AS workplace_id, w.qr_code
+         FROM attendance_logs al
+         JOIN staff_contracts sc ON al.contract_id = sc.id
+         LEFT JOIN workplaces w ON sc.workplace_id = w.id
+         LEFT JOIN businesses b ON w.business_id = b.id
+        WHERE al.id = $1`,
+      [req.params.id]
+    );
+    const ctxRow = ctx.rows[0] || {};
+    const askedByOwner =
+      ctxRow.owner_id != null && req.me && req.me.id === ctxRow.owner_id;
+
+    let finalStatus; // undefined 면 status 를 건드리지 않는다
+    if (ctxRow.workplace_id == null || askedByOwner) {
+      // 사장님이 없는 일자리는 본인이 곧 승인자이고, 사장님은 본문대로 (v24)
+      finalStatus = status;
+    } else if (method === 'qr') {
+      if (!qr_code || qr_code !== ctxRow.qr_code) {
+        return res.status(400).json({
+          error: 'BAD_QR',
+          message: '이 일하는 곳의 QR 코드가 아니에요. 매장에 붙은 QR 을 찍어 주세요.',
+        });
+      }
+      finalStatus = undefined; // QR 퇴근은 출근 때 정해진 상태를 그대로 둔다
+    } else {
+      finalStatus = 'pending'; // 수동 퇴근은 승인이 필요하다
+    }
+
     let result;
-    if (status) {
+    if (finalStatus) {
       result = await db.query(
         `UPDATE attendance_logs 
          SET clock_out = $1, billable_clock_in = $2, billable_clock_out = $3, 
              status = $4, is_late = $5, is_early_leave = $6, is_overtime = $7
          WHERE id = $8 RETURNING *`,
         [clockOutTime, billable.billable_in, billable.billable_out, 
-         status, billable.is_late, billable.is_early_leave, billable.is_overtime,
+         finalStatus, billable.is_late, billable.is_early_leave, billable.is_overtime,
          req.params.id]
       );
     } else {
