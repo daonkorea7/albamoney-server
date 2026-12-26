@@ -2,7 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
-const { mustBeMe, mustOwnBusiness, mustTouchAttendance, mustTouchContract } = require('../utils/ownership');
+const { mustApproveAttendance, mustBeMe, mustOwnBusiness, mustTouchAttendance, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
 
@@ -270,7 +270,7 @@ router.get('/:contract_id', mustTouchContract(), async (req, res) => {
 });
 
 // ✅ 수동 출퇴근 승인/거절 (v10: 시간 결정 옵션 추가)
-router.put('/approve/:id', mustTouchAttendance(), async (req, res) => {
+router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
   const { status, clock_in_decision, clock_out_decision } = req.body;
   try {
     const logResult = await db.query(
@@ -368,6 +368,31 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
     const { scheduled_in, scheduled_out } = await getScheduledTimes(contract_id, date);
     const billable = calculateBillable(clockIn, clockOut, scheduled_in, scheduled_out);
 
+    // 🔒 누가 승인할 수 있는가.
+    //
+    // ⚠️ 전에는 `status || 'approved'` 였다. 그래서 **알바생이 status 를
+    //    안 보내거나 'approved' 로 보내면 자기 근무가 그대로 승인됐다** —
+    //    사장님 승인 절차를 통째로 건너뛰고 급여에 바로 반영된다.
+    //    앱은 늘 'pending' 을 보내지만 **서버가 본문을 믿어서는 안 된다.**
+    //    v24 에서 "이 데이터가 그 사람 것인지" 는 봤지만 "누가 승인할 수
+    //    있는지" 는 안 봤다. v36 에서 지우는 쪽은 갈랐는데 만드는 쪽이 남았다.
+    //
+    //  - 사장님이 있는 일자리: 그 매장 사장이 부르면 본문대로, 알바생이면 pending
+    //  - 사장님이 없는 일자리(직접입력·플랫폼, workplace_id 가 NULL):
+    //    본인 기록이라 본인이 곧 승인자다 (v24 에서 정리한 그 구분)
+    const partyRow = await db.query(
+      `SELECT b.owner_id
+         FROM staff_contracts sc
+         LEFT JOIN workplaces w ON sc.workplace_id = w.id
+         LEFT JOIN businesses b ON w.business_id = b.id
+        WHERE sc.id = $1`,
+      [contract_id]
+    );
+    const ownerId = partyRow.rows[0] ? partyRow.rows[0].owner_id : null;
+    const askedByOwner = ownerId !== null && req.me && req.me.id === ownerId;
+    const finalStatus =
+      ownerId === null || askedByOwner ? (status || 'approved') : 'pending';
+
     const existing = await db.query(
       `SELECT id FROM attendance_logs WHERE contract_id = $1 AND DATE(clock_in) = $2`,
       [contract_id, date]
@@ -382,7 +407,7 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
              billable_clock_in = $6, billable_clock_out = $7,
              is_late = $8, is_early_leave = $9, is_overtime = $10
          WHERE id = $11 RETURNING *`,
-        [clockIn, clockOut, status || 'approved',
+        [clockIn, clockOut, finalStatus,
          scheduled_in, scheduled_out,
          billable.billable_in, billable.billable_out,
          billable.is_late, billable.is_early_leave, billable.is_overtime,
@@ -397,7 +422,7 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
            is_late, is_early_leave, is_overtime)
          VALUES ($1, $2, $3, 'manual', $4, $5, $6, $7, $8, $9, $10, $11) 
          RETURNING *`,
-        [contract_id, clockIn, clockOut, status || 'approved',
+        [contract_id, clockIn, clockOut, finalStatus,
          scheduled_in, scheduled_out,
          billable.billable_in, billable.billable_out,
          billable.is_late, billable.is_early_leave, billable.is_overtime]

@@ -146,6 +146,37 @@ function mustBeContractWorker(name = 'contract_id') {
   });
 }
 
+/**
+ * 출퇴근 **승인·거절** — 그 매장의 사장만.
+ *
+ * ⚠️ 전에는 `mustTouchAttendance()` 라 **알바생도 통과했다.** 알바생이
+ *    자기 출퇴근 요청을 스스로 승인할 수 있었고, 승인된 근무는 급여에
+ *    바로 반영된다 — 사장님은 승인한 적 없는 임금을 지게 된다.
+ *    v24 는 "이 데이터가 그 사람 것인지" 만 봤고, "누가 승인할 수
+ *    있는지" 는 보지 않았다.
+ *
+ *    사장님이 없는 일자리(직접입력·플랫폼)는 애초에 승인 대상이 아니다.
+ *    그 기록은 만들 때부터 approved 다 (v24 의 그 구분).
+ */
+function mustApproveAttendance(name = 'id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query(
+      `SELECT b.owner_id
+         FROM attendance_logs al
+         JOIN staff_contracts sc ON al.contract_id = sc.id
+         LEFT JOIN workplaces w ON sc.workplace_id = w.id
+         LEFT JOIN businesses b ON w.business_id = b.id
+        WHERE al.id = $1`,
+      [id]
+    );
+    if (r.rowCount === 0) return '이미 지워진 기록이에요';
+    const ownerId = r.rows[0].owner_id;
+    return ownerId !== null && ownerId === me.id;
+  }, '승인은 사장님만 할 수 있어요.');
+}
+
 /** 출퇴근 기록 한 건 — 그 기록이 걸린 계약으로 판단 */
 function mustTouchAttendance(name = 'id') {
   return guard(async (req, me) => {
@@ -244,6 +275,7 @@ module.exports = {
   mustTouchContract,
   mustBeContractWorker,
   mustTouchAttendance,
+  mustApproveAttendance,
   mustOwnEarning,
   mustOwnShift,
   mustTouchEmploymentDoc,
