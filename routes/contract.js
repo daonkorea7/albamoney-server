@@ -533,23 +533,12 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
   }
 });
 
-// 기존 근로계약 API
-router.post('/', mustOwnWorkplace(), async (req, res) => {
-  const { user_id, workplace_id, hourly_wage, work_days } = req.body;
-  try {
-    const wage = parseHourlyWage(hourly_wage);
-    if (!wage.ok) return res.status(400).json({ success: false, message: wage.message });
-
-    const result = await db.query(
-      `INSERT INTO staff_contracts (user_id, workplace_id, hourly_wage, work_days)
-       VALUES ($1, $2, $3, $4) RETURNING *`,
-      [user_id, workplace_id, wage.value, work_days]
-    );
-    res.json(result.rows[0]);
-  } catch (err) {
-    serverError(res, err);
-  }
-});
+// ⚠️ POST / (근로계약 생성) 는 지웠다 (v53).
+//    mustOwnWorkplace() 는 "내 매장인가" 만 보고 **본문의 user_id 를
+//    검증하지 않아서, 사장님 토큰으로 아무 사람이나 자기 매장 알바생으로
+//    등록할 수 있었다** (v40 contract-doc/send 와 같은 구멍).
+//    알바생은 QR 로 연결된다 — 사장님 화면의 "+ 초대" 도 QR 화면으로
+//    보낼 뿐이고, 앱은 이 라우트를 어디서도 부르지 않았다.
 
 router.get('/worker/:user_id', mustBeMe(), async (req, res) => {
   try {
