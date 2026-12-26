@@ -35,6 +35,23 @@ app.use('/api/staff', authGuard, require('./routes/staff'));
 app.use('/api/shift', authGuard, require('./routes/shift'));
 app.use('/api/tax', authGuard, require('./routes/tax'));
 
+// ⚠️ 임시: 인덱스가 실제로 만들어졌는지 확인하려고 둔다.
+//    Railway 로그를 매번 볼 수 없어 서버가 직접 알려주게 했다
+//    (v23 의 /api/_authstats 와 같은 방식). **확인하면 지울 것.**
+app.get('/api/_indexes', authGuard, async (req, res) => {
+  try {
+    const db = require('./db');
+    const r = await db.query(
+      `SELECT tablename, indexname FROM pg_indexes
+        WHERE schemaname = 'public' AND indexname LIKE 'idx_%'
+        ORDER BY tablename, indexname`
+    );
+    res.json({ count: r.rowCount, indexes: r.rows });
+  } catch (err) {
+    res.status(500).json({ error: 'SERVER_ERROR' });
+  }
+});
+
 // 서버 상태 확인
 app.get('/', (req, res) => {
   res.json({ message: '알바머니 서버 정상 작동 중 🟢' });
@@ -65,6 +82,39 @@ async function ensureSchema() {
     // 주 방어선이므로 서버는 그대로 띄운다
     console.error('⚠️ 계약서 중복 인덱스 생성 실패(라우트 검사는 동작):', err.message);
   }
+  // 조회용 인덱스.
+  //
+  // PostgreSQL 은 PRIMARY KEY 와 UNIQUE 에만 인덱스를 자동으로 만든다.
+  // **외래키에는 만들지 않는다.** 라우트의 WHERE·JOIN 은 거의 전부
+  // 외래키로 거는데(`sc.workplace_id` 30곳, `w.business_id` 23곳,
+  // `al.contract_id` 22곳, `sc.user_id` 21곳) 인덱스가 하나도 없었다.
+  // 지금은 데이터가 적어 체감이 없지만 `attendance_logs` 는 사람마다
+  // 계속 쌓이는 테이블이라(한 명이 1년 일하면 300건) 전체 스캔이 된다.
+  //
+  // 복합 인덱스는 **선두 컬럼만으로도 쓰이므로** (contract_id) 단독
+  // 조회까지 함께 커버한다. payroll_summaries 는 ON CONFLICT 가 쓰는
+  // UNIQUE(contract_id, year, month) 가 이미 있어 넣지 않았다.
+  const indexes = [
+    ['attendance_logs', 'idx_attendance_contract_date', '(contract_id, clock_in)'],
+    ['staff_contracts', 'idx_staff_contracts_user', '(user_id)'],
+    ['staff_contracts', 'idx_staff_contracts_workplace', '(workplace_id)'],
+    ['workplaces', 'idx_workplaces_business', '(business_id)'],
+    ['businesses', 'idx_businesses_owner', '(owner_id)'],
+    ['platform_earnings', 'idx_platform_earnings_contract', '(contract_id, earned_date)'],
+    ['employment_contracts', 'idx_employment_contracts_worker', '(worker_user_id)'],
+    ['employment_contracts', 'idx_employment_contracts_sc', '(staff_contract_id)'],
+    ['workplace_shifts', 'idx_workplace_shifts_workplace', '(workplace_id)'],
+    ['tax_reports', 'idx_tax_reports_biz', '(business_id, year, month)'],
+  ];
+  for (const [table, name, cols] of indexes) {
+    // 하나가 실패해도 나머지는 만들어야 하므로 개별로 감싼다
+    try {
+      await db.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${table} ${cols}`);
+    } catch (err) {
+      console.error(`⚠️ 인덱스 ${name} 실패(서버는 계속 뜬다):`, err.message);
+    }
+  }
+
   console.log('✅ 스키마 확인 완료');
 }
 
