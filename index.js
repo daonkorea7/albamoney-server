@@ -47,10 +47,25 @@ async function ensureSchema() {
   const db = require('./db');
   try {
     await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP');
-    console.log('✅ 스키마 확인 완료');
   } catch (err) {
-    console.error('⚠️ 스키마 확인 실패(서버는 계속 뜬다):', err.message);
+    console.error('⚠️ users.deleted_at 확인 실패(서버는 계속 뜬다):', err.message);
   }
+  try {
+    // 한 알바생에게 서명 대기 계약서는 한 장만. 두 장이 떠 있으면
+    // 알바생은 어느 것에 서명해야 할지 알 수 없다.
+    // 서명이 끝난 것(signed)은 여러 장이어도 된다 — 조건이 바뀌어
+    // 계약을 갱신하면 지난 계약서도 남아야 한다
+    await db.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS uniq_pending_employment_contract
+      ON employment_contracts (staff_contract_id)
+      WHERE status = 'sent'
+    `);
+  } catch (err) {
+    // 이미 중복 행이 있으면 인덱스를 못 만든다. 라우트 쪽 검사가
+    // 주 방어선이므로 서버는 그대로 띄운다
+    console.error('⚠️ 계약서 중복 인덱스 생성 실패(라우트 검사는 동작):', err.message);
+  }
+  console.log('✅ 스키마 확인 완료');
 }
 
 const PORT = process.env.PORT || 3000;

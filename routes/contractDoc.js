@@ -69,6 +69,23 @@ router.post('/send', mustOwnBusiness(), async (req, res) => {
       });
     }
 
+    // 서명 대기 계약서가 이미 있으면 막는다. 두 장이 떠 있으면 알바생은
+    // 어느 것에 서명해야 할지 알 수 없다. 고쳐 보내려면 먼저 회수하면
+    // 된다(v40). 서명이 끝난 것은 막지 않는다 — 조건이 바뀌어 계약을
+    // 갱신하는 정당한 경우다
+    const pending = await pool.query(
+      `SELECT id FROM employment_contracts
+       WHERE staff_contract_id = $1 AND status = 'sent'`,
+      [staff_contract_id]
+    );
+    if (pending.rows.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: '이미 보낸 계약서가 서명을 기다리고 있어요. 먼저 회수해 주세요.',
+        pending_id: pending.rows[0].id,
+      });
+    }
+
     const result = await pool.query(`
       INSERT INTO employment_contracts (
         staff_contract_id, business_id, worker_user_id,
@@ -121,6 +138,14 @@ router.post('/send', mustOwnBusiness(), async (req, res) => {
       message: '근로계약서를 발송했어요',
     });
   } catch (err) {
+    // 두 요청이 거의 동시에 오면 위 검사를 둘 다 통과하고 인덱스에서
+    // 걸린다. 사장님에게 DB 오류를 보여줄 이유는 없다
+    if (err.code === '23505') {
+      return res.status(400).json({
+        success: false,
+        message: '이미 보낸 계약서가 서명을 기다리고 있어요. 먼저 회수해 주세요.',
+      });
+    }
     console.error('계약서 발송 에러:', err);
     res.status(500).json({ success: false, error: err.message });
   }
