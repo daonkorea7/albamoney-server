@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
-const { mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
+const { mustOwnBusiness, mustOwnContract, mustTouchContract } = require('../utils/ownership');
 const { parseHourlyWage } = require('../utils/validate');
 const pool = require('../db');
 
@@ -116,7 +116,7 @@ router.get('/detail/:contract_id', mustTouchContract(), async (req, res) => {
 });
 
 // 3. 알바생 상태 변경 (active / inactive)
-router.put('/status/:contract_id', mustTouchContract(), async (req, res) => {
+router.put('/status/:contract_id', mustOwnContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
     const { status } = req.body;
@@ -140,7 +140,7 @@ router.put('/status/:contract_id', mustTouchContract(), async (req, res) => {
 });
 
 // 4. 알바생 시간대 배정/변경/해제 (신규 v9)
-router.put('/shift/:contract_id', mustTouchContract(), async (req, res) => {
+router.put('/shift/:contract_id', mustOwnContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
     const { shift_id } = req.body;  // null이면 자유 근무로 해제
@@ -192,7 +192,7 @@ router.put('/shift/:contract_id', mustTouchContract(), async (req, res) => {
 //    PUT /api/staff/wage/:contract_id   body: { hourly_wage }
 //    QR로 연결된 알바생은 시급이 0으로 시작하므로 사업자가 여기서 설정
 // =========================================================
-router.put('/wage/:contract_id', mustTouchContract(), async (req, res) => {
+router.put('/wage/:contract_id', mustOwnContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
     const { hourly_wage } = req.body;
@@ -231,7 +231,7 @@ router.put('/wage/:contract_id', mustTouchContract(), async (req, res) => {
 });
 
 // 5. 알바생 해고 (계약 삭제)
-router.delete('/:contract_id', mustTouchContract(), async (req, res) => {
+router.delete('/:contract_id', mustOwnContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
 

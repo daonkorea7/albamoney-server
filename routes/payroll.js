@@ -44,41 +44,12 @@ function calcPay(hours, hourly_wage) {
 // =========================================================
 // (기존) 월별 급여 계산 및 저장 - 레거시
 // =========================================================
-router.post('/calculate', mustTouchContract(), async (req, res) => {
-  const { contract_id, year, month, hourly_wage } = req.body;
-  try {
-    const logs = await db.query(`
-      SELECT clock_in, clock_out FROM attendance_logs
-      WHERE contract_id = $1
-        AND status = 'approved'
-        AND EXTRACT(YEAR FROM clock_in) = $2
-        AND EXTRACT(MONTH FROM clock_in) = $3
-        AND clock_out IS NOT NULL
-    `, [contract_id, year, month]);
-
-    let totalMinutes = 0;
-    logs.rows.forEach(log => {
-      const diff = new Date(log.clock_out) - new Date(log.clock_in);
-      totalMinutes += Math.floor(diff / 60000);
-    });
-
-    const grossPay = Math.floor((totalMinutes / 60) * hourly_wage);
-    const taxAmount = Math.floor(grossPay * 0.033);
-    const netPay = grossPay - taxAmount;
-
-    const result = await db.query(`
-      INSERT INTO payroll_summaries (contract_id, year, month, total_minutes, gross_pay, tax_amount, net_pay)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
-      ON CONFLICT (contract_id, year, month) DO UPDATE
-        SET total_minutes=$4, gross_pay=$5, tax_amount=$6, net_pay=$7
-      RETURNING *
-    `, [contract_id, year, month, totalMinutes, grossPay, taxAmount, netPay]);
-
-    res.json({ success: true, payroll: result.rows[0] });
-  } catch (err) {
-    serverError(res, err);
-  }
-});
+// ⚠️ POST /calculate 는 지웠다 (v53).
+//    본문의 hourly_wage 를 그대로 곱해 payroll_summaries 에 저장했고,
+//    mustTouchContract 라 **알바생이 자기 급여 금액을 조작**할 수 있었다.
+//    앱은 이 라우트를 어디서도 부르지 않았다 — payroll_summaries 는
+//    POST /send 가 만든다. 다시 필요해지면 시급은 본문이 아니라
+//    staff_contracts 에서 읽을 것.
 
 // (기존) 급여 조회
 router.get('/:contract_id/:year/:month', mustTouchContract(), async (req, res) => {

@@ -136,6 +136,34 @@ function mustTouchContract(name = 'contract_id') {
   return guard((req, me) => canTouchContract(pick(req, name), me));
 }
 
+/**
+ * 근로조건을 **바꾸는** 동작 — 그 계약이 걸린 매장의 사장만.
+ *
+ * ⚠️ 시급·근무시간대·고용상태는 사장님이 정하는 것이다. 전에는
+ *    `mustTouchContract()` 라 **알바생도 통과했고, 자기 시급을 스스로
+ *    올릴 수 있었다.** 바꾼 시급은 그 달 급여·세금·명세서에 그대로
+ *    반영된다. v51(승인)·v52(QR)에 이어 같은 패턴이 세 번째다.
+ *
+ *    앱은 이 라우트들을 `owner/staff.tsx` 에서만 부르므로 화면은 그대로다.
+ */
+function mustOwnContract(name = 'contract_id') {
+  return guard(async (req, me) => {
+    const id = pick(req, name);
+    if (id === null) return false;
+    const r = await pool.query(
+      `SELECT b.owner_id
+         FROM staff_contracts sc
+         LEFT JOIN workplaces w ON sc.workplace_id = w.id
+         LEFT JOIN businesses b ON w.business_id = b.id
+        WHERE sc.id = $1`,
+      [id]
+    );
+    if (r.rowCount === 0) return '이미 지워진 계약이에요';
+    const ownerId = r.rows[0].owner_id;
+    return ownerId !== null && ownerId === me.id;
+  }, '사장님만 바꿀 수 있어요.');
+}
+
 /** 그 계약의 알바생 본인만 (사장님은 안 됨 — 플랫폼 수입 등) */
 function mustBeContractWorker(name = 'contract_id') {
   return guard(async (req, me) => {
@@ -273,6 +301,7 @@ module.exports = {
   mustOwnBusiness,
   mustOwnWorkplace,
   mustTouchContract,
+  mustOwnContract,
   mustBeContractWorker,
   mustTouchAttendance,
   mustApproveAttendance,

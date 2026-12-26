@@ -590,6 +590,26 @@ router.put('/workplace/:contract_id', mustTouchContract(), async (req, res) => {
     let i = 1;
 
     if (hourly_wage !== undefined) {
+      // 🔒 시급은 사장님이 정한다. 이 라우트는 알바생이 **직접입력
+      //    알바처**(사장님이 없어 본인이 조건을 적는 곳)를 고치려고
+      //    쓰는 것이고, 앱도 `type === "manual"` 일 때만 시급 수정을
+      //    보여준다. 하지만 서버는 `mustTouchContract()` 라 알바생도
+      //    통과하므로 **사장님이 있는 일자리의 시급까지 바꿀 수 있었다.**
+      const party = await db.query(
+        `SELECT b.owner_id
+           FROM staff_contracts sc
+           LEFT JOIN workplaces w ON sc.workplace_id = w.id
+           LEFT JOIN businesses b ON w.business_id = b.id
+          WHERE sc.id = $1`,
+        [contract_id]
+      );
+      const ownerId = party.rows[0] ? party.rows[0].owner_id : null;
+      if (ownerId !== null && (!req.me || req.me.id !== ownerId)) {
+        return res.status(403).json({
+          error: 'FORBIDDEN',
+          message: '시급은 사장님이 정해요. 사장님께 말씀해 주세요.',
+        });
+      }
       const wage = parseHourlyWage(hourly_wage);
       if (!wage.ok) return res.status(400).json({ success: false, message: wage.message });
       fields.push(`hourly_wage = $${i++}`);
