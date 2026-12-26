@@ -1,6 +1,7 @@
 // server/routes/attendance.js
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const { mustBeMe, mustOwnBusiness, mustTouchAttendance, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
@@ -163,7 +164,7 @@ router.post('/checkin', mustTouchContract(), async (req, res) => {
     res.json({ success: true, ...saved });
   } catch (err) {
     console.error('checkin error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -238,7 +239,7 @@ router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
     res.json({ success: true, ...saved });
   } catch (err) {
     console.error('checkout error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -264,7 +265,7 @@ router.get('/:contract_id', mustTouchContract(), async (req, res) => {
     res.json(result.rows);
   } catch (err) {
     console.error('getLogs error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -349,7 +350,7 @@ router.put('/approve/:id', mustTouchAttendance(), async (req, res) => {
     res.json({ success: true, ...saved });
   } catch (err) {
     console.error('approve error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -432,7 +433,7 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
     res.json({ success: true, log: saved });
   } catch (err) {
     console.error('save-day error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -490,7 +491,7 @@ router.get('/pending/:business_id', mustOwnBusiness(), async (req, res) => {
     });
   } catch (err) {
     console.error('승인 목록 조회 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -590,7 +591,7 @@ router.get('/income/:user_id', mustBeMe(), async (req, res) => {
     });
   } catch (err) {
     console.error('income error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -675,7 +676,7 @@ router.delete('/:id', mustTouchAttendance(), async (req, res) => {
     res.json({ success: true, deleted_id: id });
   } catch (err) {
     console.error('출퇴근 기록 삭제 error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 

@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const { mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
 const { parseHourlyWage } = require('../utils/validate');
 const pool = require('../db');
@@ -65,7 +66,7 @@ router.get('/list/:business_id', mustOwnBusiness(), async (req, res) => {
     res.json({ success: true, staff: result.rows });
   } catch (err) {
     console.error('알바생 목록 조회 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -110,7 +111,7 @@ router.get('/detail/:contract_id', mustTouchContract(), async (req, res) => {
     });
   } catch (err) {
     console.error('알바생 상세 조회 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -134,7 +135,7 @@ router.put('/status/:contract_id', mustTouchContract(), async (req, res) => {
     });
   } catch (err) {
     console.error('알바생 상태 변경 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -182,7 +183,7 @@ router.put('/shift/:contract_id', mustTouchContract(), async (req, res) => {
     });
   } catch (err) {
     console.error('알바생 시간대 변경 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -225,7 +226,7 @@ router.put('/wage/:contract_id', mustTouchContract(), async (req, res) => {
     });
   } catch (err) {
     console.error('알바생 시급 변경 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -241,7 +242,7 @@ router.delete('/:contract_id', mustTouchContract(), async (req, res) => {
     res.json({ success: true, message: '알바생 계약이 종료되었습니다' });
   } catch (err) {
     console.error('알바생 해고 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -345,7 +346,7 @@ router.get('/dashboard/:business_id', mustOwnBusiness(), async (req, res) => {
     });
   } catch (err) {
     console.error('대시보드 조회 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -427,7 +428,7 @@ router.get('/payroll/:business_id', mustOwnBusiness(), async (req, res) => {
     });
   } catch (err) {
     console.error('급여관리 조회 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 

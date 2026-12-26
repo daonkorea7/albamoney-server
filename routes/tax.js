@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const { mustBeMe, mustOwnBusiness } = require('../utils/ownership');
 const db = require('../db');
 
@@ -71,7 +72,7 @@ router.get('/owner/:business_id', mustOwnBusiness(), async (req, res) => {
     res.json({ success: true, months });
   } catch (err) {
     console.error('tax owner error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -128,7 +129,7 @@ router.post('/report', mustOwnBusiness(), async (req, res) => {
     res.json({ success: true, total_tax });
   } catch (err) {
     console.error('tax report error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -148,7 +149,7 @@ router.delete('/report/:business_id/:year/:month', mustOwnBusiness(), async (req
     res.json({ success: true });
   } catch (err) {
     console.error('tax unreport error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -196,7 +197,7 @@ router.get('/worker/:user_id', mustBeMe(), async (req, res) => {
     res.json({ success: true, reports });
   } catch (err) {
     console.error('tax worker error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 

@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const { mustBeMe, mustTouchContract, mustOwnBusiness, mustTouchEmploymentDoc, mustBeDocWorker } = require('../utils/ownership');
 const pool = require('../db');
 const { sendPushToUser } = require('../utils/push');
@@ -147,7 +148,7 @@ router.post('/send', mustOwnBusiness(), async (req, res) => {
       });
     }
     console.error('계약서 발송 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -231,7 +232,7 @@ router.put('/sign/:contract_id', mustBeDocWorker(), async (req, res) => {
     });
   } catch (err) {
     console.error('계약서 서명 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -257,7 +258,7 @@ router.get('/worker/:user_id', mustBeMe(), async (req, res) => {
     res.json({ success: true, contracts: result.rows });
   } catch (err) {
     console.error('알바생 계약서 목록 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -291,7 +292,7 @@ router.get('/detail/:contract_id', mustTouchEmploymentDoc(), async (req, res) =>
     res.json({ success: true, contract: result.rows[0] });
   } catch (err) {
     console.error('계약서 상세 조회 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -318,7 +319,7 @@ router.get('/by-staff/:staff_contract_id', mustTouchContract('staff_contract_id'
     });
   } catch (err) {
     console.error('고용관계별 계약서 조회 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -381,7 +382,7 @@ router.delete('/:contract_id', mustTouchEmploymentDoc('contract_id'), async (req
     res.json({ success: true, deleted_id: Number(contract_id) });
   } catch (err) {
     console.error('계약서 회수 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 

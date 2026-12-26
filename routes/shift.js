@@ -1,6 +1,7 @@
 // server/routes/shift.js
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const { mustOwnShift, mustOwnWorkplace } = require('../utils/ownership');
 const db = require('../db');
 
@@ -18,7 +19,7 @@ router.get('/list/:workplace_id', mustOwnWorkplace(), async (req, res) => {
     res.json({ success: true, shifts: result.rows });
   } catch (err) {
     console.error('shift list error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -46,7 +47,7 @@ router.post('/create', mustOwnWorkplace(), async (req, res) => {
     res.json({ success: true, shift: result.rows[0] });
   } catch (err) {
     console.error('shift create error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -73,7 +74,7 @@ router.put('/:shift_id', mustOwnShift(), async (req, res) => {
     res.json({ success: true, shift: result.rows[0] });
   } catch (err) {
     console.error('shift update error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -108,7 +109,7 @@ router.delete('/:shift_id', mustOwnShift(), async (req, res) => {
     res.json({ success: true, message: '시간대가 삭제되었습니다' });
   } catch (err) {
     console.error('shift delete error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 

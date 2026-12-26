@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const db = require('../db');
 const { verifyIdToken, authGuard, isEnforcing } = require('../utils/firebaseAdmin');
 const admin = require('firebase-admin');
@@ -134,7 +135,7 @@ router.post('/login', async (req, res) => {
     res.json({ success: true, user: result.rows[0] });
   } catch (err) {
     console.error('❌ /login DB 에러:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -147,7 +148,7 @@ router.get('/:firebase_uid', authGuard, mustBeMyUid(), async (req, res) => {
     );
     res.json({ success: true, user: result.rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -190,7 +191,7 @@ router.post('/push-token', authGuard, mustBeMe(), async (req, res) => {
     res.json({ success: true, user: result.rows[0] });
   } catch (err) {
     console.error('❌ Push Token 저장 실패:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -232,7 +233,7 @@ router.patch('/phone', authGuard, mustBeMe(), async (req, res) => {
     res.json({ success: true, user: result.rows[0] });
   } catch (err) {
     console.error('전화번호 변경 실패:', err.message);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -261,7 +262,7 @@ router.patch('/role', authGuard, mustBeMe(), async (req, res) => {
     res.json({ success: true, user: result.rows[0] });
   } catch (err) {
     console.error('❌ 역할 전환 실패:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -287,7 +288,7 @@ router.delete('/push-token/:user_id', authGuard, mustBeMe(), async (req, res) =>
     res.json({ success: true });
   } catch (err) {
     console.error('❌ Push Token 삭제 실패:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -396,7 +397,7 @@ router.delete('/account/:user_id', authGuard, mustBeMe(), async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('account delete error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   } finally {
     client.release();
   }

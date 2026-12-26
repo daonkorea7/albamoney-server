@@ -1,6 +1,7 @@
 // server/routes/qr.js
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const { mustBeMe, mustOwnWorkplace } = require('../utils/ownership');
 const db = require('../db');
 const crypto = require('crypto');
@@ -114,7 +115,7 @@ router.post('/business/register', mustBeMe(), async (req, res) => {
     res.json({ success: true, business, main_workplace: mainWp });
   } catch (err) {
     console.error('business register error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -133,7 +134,7 @@ router.get('/business/:user_id', mustBeMe(), async (req, res) => {
     }
     res.json({ success: true, business: result.rows[0] });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -189,7 +190,7 @@ router.post('/workplace/create', mustBeMe(), async (req, res) => {
     });
   } catch (err) {
     console.error('workplace create error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -209,7 +210,7 @@ router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
     );
     res.json({ success: true, workplaces: result.rows });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -245,7 +246,7 @@ router.put('/workplace/:workplace_id/mode', mustOwnWorkplace(), async (req, res)
     });
   } catch (err) {
     console.error('attendance mode update error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -279,7 +280,7 @@ router.put('/workplace/:workplace_id/grace', mustOwnWorkplace(), async (req, res
     });
   } catch (err) {
     console.error('grace update error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -331,7 +332,7 @@ router.put('/workplace/:workplace_id/name', mustOwnWorkplace(), async (req, res)
     });
   } catch (err) {
     console.error('workplace name update error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -373,7 +374,7 @@ router.post('/workplace/connect', mustBeMe(), async (req, res) => {
     });
   } catch (err) {
     console.error('workplace connect error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 

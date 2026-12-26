@@ -1,6 +1,7 @@
 // server/routes/contract.js
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const { mustBeContractWorker, mustBeMe, mustOwnEarning, mustOwnWorkplace, mustTouchContract } = require('../utils/ownership');
 const { parseHourlyWage } = require('../utils/validate');
 const db = require('../db');
@@ -56,7 +57,7 @@ router.post('/workplace/manual', mustBeMe(), async (req, res) => {
     res.json({ success: true, contract: result.rows[0] });
   } catch (err) {
     console.error('manual workplace error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -74,7 +75,7 @@ router.post('/workplace/platform', mustBeMe(), async (req, res) => {
     res.json({ success: true, contract: result.rows[0] });
   } catch (err) {
     console.error('platform workplace error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -123,7 +124,7 @@ router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
     res.json({ success: true, workplaces: result.rows });
   } catch (err) {
     console.error('workplace list error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -134,7 +135,7 @@ router.delete('/workplace/:contract_id', mustTouchContract(), async (req, res) =
     await db.query(`UPDATE staff_contracts SET status = 'inactive' WHERE id = $1`, [contract_id]);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -152,7 +153,7 @@ router.post('/earnings', mustBeContractWorker(), async (req, res) => {
     res.json({ success: true, earning: result.rows[0] });
   } catch (err) {
     console.error('earnings error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -171,7 +172,7 @@ router.get('/earnings/:contract_id', mustBeContractWorker(), async (req, res) =>
     const result = await db.query(query, params);
     res.json({ success: true, earnings: result.rows });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -209,7 +210,7 @@ router.put('/earnings/:id', mustOwnEarning(), async (req, res) => {
     res.json({ success: true, earning: result.rows[0] });
   } catch (err) {
     console.error('earnings update error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -221,7 +222,7 @@ router.delete('/earnings/:id', mustOwnEarning(), async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error('earnings delete error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -362,7 +363,7 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -528,7 +529,7 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
     });
   } catch (err) {
     console.error('income detail error:', err);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -546,7 +547,7 @@ router.post('/', mustOwnWorkplace(), async (req, res) => {
     );
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -560,7 +561,7 @@ router.get('/worker/:user_id', mustBeMe(), async (req, res) => {
     );
     res.json(result.rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -574,7 +575,7 @@ router.get('/owner/:workplace_id', mustOwnWorkplace(), async (req, res) => {
     );
     res.json(result.rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -610,7 +611,7 @@ router.put('/workplace/:contract_id', mustTouchContract(), async (req, res) => {
     );
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 });
 

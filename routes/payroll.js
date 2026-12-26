@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { serverError } = require('../utils/serverError');
 const { mustBeMe, mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
@@ -75,7 +76,7 @@ router.post('/calculate', mustTouchContract(), async (req, res) => {
 
     res.json({ success: true, payroll: result.rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -89,7 +90,7 @@ router.get('/:contract_id/:year/:month', mustTouchContract(), async (req, res) =
     );
     res.json({ success: true, payroll: result.rows[0] });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -170,7 +171,7 @@ router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
     });
   } catch (err) {
     console.error('owner-list error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -249,7 +250,7 @@ router.post('/send', mustOwnBusiness(), async (req, res) => {
     res.json({ success: true, sent_count, skipped_zero, skipped_other });
   } catch (err) {
     console.error('payslip send error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -288,7 +289,7 @@ router.get('/worker-list/:user_id', mustBeMe(), async (req, res) => {
     res.json({ success: true, payslips });
   } catch (err) {
     console.error('worker-list error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -367,7 +368,7 @@ router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), asyn
     });
   } catch (err) {
     console.error('worker-detail error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
@@ -434,7 +435,7 @@ router.delete('/send/:business_id/:contract_id/:year/:month', mustOwnBusiness(),
     res.json({ success: true });
   } catch (err) {
     console.error('payslip 회수 error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    serverError(res, err);
   }
 });
 
