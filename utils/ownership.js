@@ -164,12 +164,14 @@ function mustOwnEarning(name = 'id') {
     const id = pick(req, name);
     if (id === null) return false;
     const r = await pool.query(
-      `SELECT 1 FROM platform_earnings pe
+      `SELECT sc.user_id FROM platform_earnings pe
        JOIN staff_contracts sc ON pe.contract_id = sc.id
-       WHERE pe.id = $1 AND sc.user_id = $2`,
-      [id, me.id]
+       WHERE pe.id = $1`,
+      [id]
     );
-    return r.rowCount > 0;
+    // 지울 수 있는 자원이라 "없음" 과 "남의 것" 을 갈라야 한다 (v39)
+    if (r.rowCount === 0) return '이미 지워진 기록이에요';
+    return r.rows[0].user_id === me.id;
   });
 }
 
@@ -199,11 +201,16 @@ function mustBeDocWorker(name = 'contract_id') {
   return guard(async (req, me) => {
     const id = pick(req, name);
     if (id === null) return false;
+    // ⚠️ 한 번에 `AND worker_user_id = $2` 로 거르면 **없는 계약서와 남의
+    //    계약서를 구분할 수 없다.** 그러면 사장님이 회수한 계약서에 서명할 때
+    //    "접근 권한이 없어요" 가 떴다 — 권한 문제가 아니라 사라진 것인데도.
+    //    (실기기에서 재현함. v39·v40 에서 두 번 고친 그 구분이 여기만 빠져 있었다)
     const r = await pool.query(
-      'SELECT 1 FROM employment_contracts WHERE id = $1 AND worker_user_id = $2',
-      [id, me.id]
+      'SELECT worker_user_id FROM employment_contracts WHERE id = $1',
+      [id]
     );
-    return r.rowCount > 0;
+    if (r.rowCount === 0) return '이미 지워진 계약서예요';
+    return r.rows[0].worker_user_id === me.id;
   });
 }
 
@@ -213,13 +220,15 @@ function mustOwnShift(name = 'shift_id') {
     const id = pick(req, name);
     if (id === null) return false;
     const r = await pool.query(
-      `SELECT 1 FROM workplace_shifts s
+      `SELECT b.owner_id FROM workplace_shifts s
        JOIN workplaces w ON s.workplace_id = w.id
        JOIN businesses b ON w.business_id = b.id
-       WHERE s.id = $1 AND b.owner_id = $2`,
-      [id, me.id]
+       WHERE s.id = $1`,
+      [id]
     );
-    return r.rowCount > 0;
+    // 시간대도 지울 수 있다 → "없음" 과 "남의 것" 을 가른다 (v39)
+    if (r.rowCount === 0) return '이미 지워진 시간대예요';
+    return r.rows[0].owner_id === me.id;
   });
 }
 
