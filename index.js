@@ -42,8 +42,8 @@ app.get('/api/_indexes', authGuard, async (req, res) => {
   try {
     const db = require('./db');
     const r = await db.query(
-      `SELECT tablename, indexname FROM pg_indexes
-        WHERE schemaname = 'public' AND indexname LIKE 'idx_%'
+      `SELECT tablename, indexname, indexdef FROM pg_indexes
+        WHERE schemaname = 'public'
         ORDER BY tablename, indexname`
     );
     res.json({ count: r.rowCount, indexes: r.rows });
