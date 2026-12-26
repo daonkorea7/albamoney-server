@@ -44,4 +44,23 @@ function parseHourlyWage(input, { required = true } = {}) {
   return { ok: true, value: n };
 }
 
-module.exports = { parseHourlyWage, MAX_HOURLY_WAGE };
+
+const MAX_NAME_LEN = 50;
+
+/**
+ * 일하는 곳 이름.
+ *
+ * qr.js 의 매장 이름 변경에는 50자 제한이 있는데 직접입력·플랫폼
+ * 알바처 등록에는 아무 검사도 없었다. 길이가 제각각이면 목록 화면이
+ * 깨지고, 빈 이름이 그대로 저장되면 무엇인지 알 수 없는 줄이 생긴다.
+ */
+function parseWorkplaceName(input) {
+  const name = typeof input === 'string' ? input.trim() : '';
+  if (!name) return { ok: false, message: '일하는 곳 이름을 입력해 주세요.' };
+  if (name.length > MAX_NAME_LEN) {
+    return { ok: false, message: `이름은 ${MAX_NAME_LEN}자까지 넣을 수 있어요.` };
+  }
+  return { ok: true, value: name };
+}
+
+module.exports = { parseHourlyWage, MAX_HOURLY_WAGE, parseWorkplaceName, MAX_NAME_LEN };

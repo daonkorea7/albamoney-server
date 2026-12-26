@@ -358,8 +358,28 @@ router.post('/workplace/connect', mustBeMe(), async (req, res) => {
       return res.json({ success: true, message: '이미 연결된 알바처입니다', contract: existing.rows[0] });
     }
 
+    // 🔒 시간대가 **이 매장** 것인지 확인한다.
+    //
+    // ⚠️ 전에는 본문의 shift_id 를 그대로 넣었다. 시간대는 지각·조퇴·
+    //    연장 판정의 기준(`getScheduledTimes`)이라 **남의 매장 시간대를
+    //    붙이면 지각이 안 뜨게 만들 수 있다** — 임금이 걸린다.
+    //    `staff.js` 의 `PUT /shift/:contract_id` 에는 이미 같은 검증이
+    //    있는데 연결할 때만 빠져 있었다.
+    if (shift_id !== null && shift_id !== undefined && shift_id !== '') {
+      const okShift = await db.query(
+        'SELECT 1 FROM workplace_shifts WHERE id = $1 AND workplace_id = $2',
+        [shift_id, workplace_id]
+      );
+      if (okShift.rowCount === 0) {
+        return res.status(400).json({
+          error: 'BAD_SHIFT',
+          message: '이 일하는 곳에 없는 시간대예요.',
+        });
+      }
+    }
+
     const result = await db.query(
-      `INSERT INTO staff_contracts 
+      `INSERT INTO staff_contracts
         (user_id, workplace_id, workplace_type, workplace_name, hourly_wage, work_days, status, shift_id)
        VALUES ($1, $2, 'qr', $3, 0, '[]', 'active', $4)
        RETURNING *`,

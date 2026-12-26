@@ -50,11 +50,13 @@ const BLOCKED_UIDS = new Set([
 router.post('/login', async (req, res) => {
   const { firebase_uid, phone, name, role } = req.body;
 
-  // 필수 파라미터 검증
-  if (!firebase_uid || !role) {
+  // 필수 파라미터 검증.
+  // role 은 **가입(INSERT)할 때만** 쓰이지만 값을 안 보고 넣으면
+  // users.role 에 아무 문자열이나 들어간다. PATCH /role 과 같은 기준으로 건다
+  if (!firebase_uid || (role !== 'worker' && role !== 'owner')) {
     return res.status(400).json({
       success: false,
-      error: 'firebase_uid와 role은 필수입니다',
+      error: 'firebase_uid와 role(worker|owner)은 필수입니다',
     });
   }
 

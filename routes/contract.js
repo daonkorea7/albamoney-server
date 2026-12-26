@@ -3,7 +3,7 @@ const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
 const { mustBeContractWorker, mustBeMe, mustOwnEarning, mustOwnWorkplace, mustTouchContract } = require('../utils/ownership');
-const { parseHourlyWage } = require('../utils/validate');
+const { parseHourlyWage, parseWorkplaceName } = require('../utils/validate');
 const db = require('../db');
 
 // ✅ 플랫폼 수입 입력값 검증
@@ -46,13 +46,15 @@ router.post('/workplace/manual', mustBeMe(), async (req, res) => {
   try {
     const wage = parseHourlyWage(hourly_wage);
     if (!wage.ok) return res.status(400).json({ success: false, message: wage.message });
+    const wpName = parseWorkplaceName(workplace_name);
+    if (!wpName.ok) return res.status(400).json({ success: false, message: wpName.message });
 
     const result = await db.query(
       `INSERT INTO staff_contracts
         (user_id, workplace_id, workplace_type, workplace_name, hourly_wage, work_days, work_start, work_end, status)
        VALUES ($1, NULL, 'manual', $2, $3, $4, $5, $6, 'active')
        RETURNING *`,
-      [user_id, workplace_name, wage.value, JSON.stringify(work_days), work_start, work_end]
+      [user_id, wpName.value, wage.value, JSON.stringify(work_days), work_start, work_end]
     );
     res.json({ success: true, contract: result.rows[0] });
   } catch (err) {
@@ -65,12 +67,15 @@ router.post('/workplace/manual', mustBeMe(), async (req, res) => {
 router.post('/workplace/platform', mustBeMe(), async (req, res) => {
   const { user_id, workplace_name, platform_type } = req.body;
   try {
+    const wpName = parseWorkplaceName(workplace_name);
+    if (!wpName.ok) return res.status(400).json({ success: false, message: wpName.message });
+
     const result = await db.query(
       `INSERT INTO staff_contracts
         (user_id, workplace_id, workplace_type, workplace_name, hourly_wage, work_days, status)
        VALUES ($1, NULL, 'platform', $2, 0, '[]', 'active')
        RETURNING *`,
-      [user_id, workplace_name]
+      [user_id, wpName.value]
     );
     res.json({ success: true, contract: result.rows[0] });
   } catch (err) {
@@ -604,9 +609,11 @@ router.put('/workplace/:contract_id', mustTouchContract(), async (req, res) => {
       fields.push(`hourly_wage = $${i++}`);
       values.push(wage.value);
     }
-    if (workplace_name !== undefined && String(workplace_name).trim() !== '') {
+    if (workplace_name !== undefined) {
+      const wpName = parseWorkplaceName(workplace_name);
+      if (!wpName.ok) return res.status(400).json({ success: false, message: wpName.message });
       fields.push(`workplace_name = $${i++}`);
-      values.push(String(workplace_name).trim());
+      values.push(wpName.value);
     }
 
     if (fields.length === 0) {
