@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { mustBeContractWorker, mustBeMe, mustOwnEarning, mustOwnWorkplace, mustTouchContract } = require('../utils/ownership');
+const { parseHourlyWage } = require('../utils/validate');
 const db = require('../db');
 
 // ✅ 플랫폼 수입 입력값 검증
@@ -42,12 +43,15 @@ function normalizeCount(v) {
 router.post('/workplace/manual', mustBeMe(), async (req, res) => {
   const { user_id, workplace_name, hourly_wage, work_days, work_start, work_end } = req.body;
   try {
+    const wage = parseHourlyWage(hourly_wage);
+    if (!wage.ok) return res.status(400).json({ success: false, message: wage.message });
+
     const result = await db.query(
       `INSERT INTO staff_contracts
         (user_id, workplace_id, workplace_type, workplace_name, hourly_wage, work_days, work_start, work_end, status)
        VALUES ($1, NULL, 'manual', $2, $3, $4, $5, $6, 'active')
        RETURNING *`,
-      [user_id, workplace_name, hourly_wage, JSON.stringify(work_days), work_start, work_end]
+      [user_id, workplace_name, wage.value, JSON.stringify(work_days), work_start, work_end]
     );
     res.json({ success: true, contract: result.rows[0] });
   } catch (err) {
@@ -532,10 +536,13 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
 router.post('/', mustOwnWorkplace(), async (req, res) => {
   const { user_id, workplace_id, hourly_wage, work_days } = req.body;
   try {
+    const wage = parseHourlyWage(hourly_wage);
+    if (!wage.ok) return res.status(400).json({ success: false, message: wage.message });
+
     const result = await db.query(
       `INSERT INTO staff_contracts (user_id, workplace_id, hourly_wage, work_days)
        VALUES ($1, $2, $3, $4) RETURNING *`,
-      [user_id, workplace_id, hourly_wage, work_days]
+      [user_id, workplace_id, wage.value, work_days]
     );
     res.json(result.rows[0]);
   } catch (err) {
@@ -582,8 +589,10 @@ router.put('/workplace/:contract_id', mustTouchContract(), async (req, res) => {
     let i = 1;
 
     if (hourly_wage !== undefined) {
+      const wage = parseHourlyWage(hourly_wage);
+      if (!wage.ok) return res.status(400).json({ success: false, message: wage.message });
       fields.push(`hourly_wage = $${i++}`);
-      values.push(hourly_wage);
+      values.push(wage.value);
     }
     if (workplace_name !== undefined && String(workplace_name).trim() !== '') {
       fields.push(`workplace_name = $${i++}`);

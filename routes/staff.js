@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
+const { parseHourlyWage } = require('../utils/validate');
 const pool = require('../db');
 
 // 1. 내 사업장에 등록된 알바생 목록 조회 (시간대 + 계약 상태 포함)
@@ -195,13 +196,13 @@ router.put('/wage/:contract_id', mustTouchContract(), async (req, res) => {
     const { contract_id } = req.params;
     const { hourly_wage } = req.body;
 
-    const wage = parseInt(hourly_wage, 10);
-    if (isNaN(wage) || wage <= 0) {
-      return res.status(400).json({
-        success: false,
-        error: '시급을 올바르게 입력해주세요',
-      });
+    // 상한이 없으면 0 을 잘못 붙인 시급이 그대로 저장돼 급여·세금·
+    // 명세서가 전부 그 숫자로 계산된다 (v21 플랫폼 수입과 같은 함정)
+    const checked = parseHourlyWage(hourly_wage);
+    if (!checked.ok) {
+      return res.status(400).json({ success: false, message: checked.message });
     }
+    const wage = checked.value;
 
     const result = await pool.query(`
       UPDATE staff_contracts
