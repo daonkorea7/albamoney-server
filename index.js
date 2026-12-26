@@ -35,23 +35,6 @@ app.use('/api/staff', authGuard, require('./routes/staff'));
 app.use('/api/shift', authGuard, require('./routes/shift'));
 app.use('/api/tax', authGuard, require('./routes/tax'));
 
-// ⚠️ 임시: 인덱스가 실제로 만들어졌는지 확인하려고 둔다.
-//    Railway 로그를 매번 볼 수 없어 서버가 직접 알려주게 했다
-//    (v23 의 /api/_authstats 와 같은 방식). **확인하면 지울 것.**
-app.get('/api/_indexes', authGuard, async (req, res) => {
-  try {
-    const db = require('./db');
-    const r = await db.query(
-      `SELECT tablename, indexname, indexdef FROM pg_indexes
-        WHERE schemaname = 'public'
-        ORDER BY tablename, indexname`
-    );
-    res.json({ count: r.rowCount, indexes: r.rows });
-  } catch (err) {
-    res.status(500).json({ error: 'SERVER_ERROR' });
-  }
-});
-
 // 서버 상태 확인
 app.get('/', (req, res) => {
   res.json({ message: '알바머니 서버 정상 작동 중 🟢' });
