@@ -235,16 +235,30 @@ router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
     }
 
     const logResult = await db.query(
-      `SELECT clock_in, scheduled_clock_in, scheduled_clock_out
+      `SELECT contract_id, clock_in, scheduled_clock_in, scheduled_clock_out,
+              EXTRACT(YEAR  FROM clock_in AT TIME ZONE 'Asia/Seoul')::int AS kst_year,
+              EXTRACT(MONTH FROM clock_in AT TIME ZONE 'Asia/Seoul')::int AS kst_month
        FROM attendance_logs WHERE id = $1`,
       [req.params.id]
     );
 
     if (logResult.rows.length === 0) {
-      return res.status(404).json({ error: '출근 기록을 찾을 수 없어요' });
+      return res.status(404).json({ error: 'NOT_FOUND', message: '이미 지워진 기록이에요' });
     }
 
     const log = logResult.rows[0];
+
+    // 급여명세서가 나간 달은 퇴근도 찍을 수 없다. 미퇴근 기록은 급여에
+    // 안 잡히지만(퇴근 있는 기록만 반영) 퇴근을 찍으면 금액이 새로
+    // 생겨 보낸 명세서와 어긋난다 (v60)
+    if (await isPayslipSent(db, log.contract_id, log.kst_year, log.kst_month)) {
+      return res.status(400).json({
+        success: false,
+        error: 'PAYSLIP_SENT',
+        message: payslipSentMessage(log.kst_month, '바꿀'),
+      });
+    }
+
     const billable = calculateBillable(
       log.clock_in, clockOutTime,
       log.scheduled_clock_in, log.scheduled_clock_out
