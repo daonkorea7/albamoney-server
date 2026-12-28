@@ -6,6 +6,7 @@ const { mustApproveAttendance, mustBeMe, mustOwnBusiness, mustTouchAttendance, m
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
 const { kstToday } = require('../utils/kst');
+const { isPayslipSent, payslipSentMessage } = require('../utils/payrollLock');
 const { parseDateString, parseTimeString } = require('../utils/validate');
 
 // =========================================================
@@ -362,18 +363,31 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
   const { status, clock_in_decision, clock_out_decision } = req.body;
   try {
     const logResult = await db.query(
-      `SELECT clock_in, clock_out, scheduled_clock_in, scheduled_clock_out,
+      `SELECT contract_id, clock_in, clock_out,
+              scheduled_clock_in, scheduled_clock_out,
               billable_clock_in, billable_clock_out,
-              is_late, is_early_leave, is_overtime
+              is_late, is_early_leave, is_overtime,
+              EXTRACT(YEAR  FROM clock_in AT TIME ZONE 'Asia/Seoul')::int AS kst_year,
+              EXTRACT(MONTH FROM clock_in AT TIME ZONE 'Asia/Seoul')::int AS kst_month
        FROM attendance_logs WHERE id = $1`,
       [req.params.id]
     );
 
     if (logResult.rows.length === 0) {
-      return res.status(404).json({ error: '출근 기록을 찾을 수 없어요' });
+      return res.status(404).json({ error: 'NOT_FOUND', message: '이미 지워진 기록이에요' });
     }
 
     const log = logResult.rows[0];
+
+    // 급여명세서가 나간 달은 승인도 막는다 — 승인하면 그 달 금액이
+    // 늘어나 보낸 명세서와 어긋난다 (v36 은 삭제만 막았다)
+    if (await isPayslipSent(db, log.contract_id, log.kst_year, log.kst_month)) {
+      return res.status(400).json({
+        success: false,
+        error: 'PAYSLIP_SENT',
+        message: payslipSentMessage(log.kst_month, '승인할'),
+      });
+    }
 
     let billableIn = log.billable_clock_in;
     let billableOut = log.billable_clock_out;
@@ -459,6 +473,23 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
     if (clock_out_time) {
       const co = parseTimeString(clock_out_time);
       if (!co.ok) return res.status(400).json({ error: 'BAD_INPUT', message: co.message });
+    }
+
+    // 🔒 급여명세서가 나간 달은 바꿀 수 없다.
+    //
+    // ⚠️ v36 은 **삭제**만 막았다. 그런데 save-day 는 같은 날짜가 있으면
+    //    덮어쓰므로, 지우는 대신 10:00~15:00 을 10:00~10:01 로 바꾸면
+    //    **삭제 금지를 그대로 우회**할 수 있었다. 새 날짜를 넣어 금액을
+    //    늘리는 것도 같은 문제다 (v60)
+    //
+    // date 는 바로 위에서 형식을 검증한 KST 날짜다 (v57)
+    const [lockY, lockM] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
+    if (await isPayslipSent(db, contract_id, lockY, lockM)) {
+      return res.status(400).json({
+        success: false,
+        error: 'PAYSLIP_SENT',
+        message: payslipSentMessage(lockM, '바꿀'),
+      });
     }
 
     const clockIn = `${date}T${clock_in_time}:00+09:00`;
@@ -762,15 +793,10 @@ router.delete('/:id', mustTouchAttendance(), async (req, res) => {
     }
 
     // 급여명세서가 나간 달이면 막는다
-    const paidQ = await db.query(
-      `SELECT 1 FROM payroll_summaries
-        WHERE contract_id = $1 AND year = $2 AND month = $3 AND sent_at IS NOT NULL`,
-      [log.contract_id, log.kst_year, log.kst_month]
-    );
-    if (paidQ.rows.length > 0) {
+    if (await isPayslipSent(db, log.contract_id, log.kst_year, log.kst_month)) {
       return res.status(400).json({
         success: false,
-        message: `${log.kst_month}월 급여명세서가 이미 나가서 지울 수 없어요.`,
+        message: payslipSentMessage(log.kst_month, '지울'),
       });
     }
 
