@@ -63,4 +63,39 @@ function parseWorkplaceName(input) {
   return { ok: true, value: name };
 }
 
-module.exports = { parseHourlyWage, MAX_HOURLY_WAGE, parseWorkplaceName, MAX_NAME_LEN };
+/**
+ * "YYYY-MM-DD" 날짜와 "HH:MM" 시각을 검사한다. (v57)
+ *
+ * `save-day` 는 본문의 date·시각을 \`${date}T${time}:00+09:00\` 으로
+ * 이어 붙여 저장한다. 형식이 틀리면 DB 가 거부하고 앱에는 이유 없는
+ * 500 만 간다 — v21 의 플랫폼 수입, v49 의 시급과 같은 함정이다.
+ *
+ * 없는 날짜(2026-02-30)까지 막는다. 형식만 보면 그건 통과해 버린다.
+ */
+function parseDateString(input) {
+  const v = typeof input === "string" ? input.trim() : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    return { ok: false, message: "날짜 형식이 올바르지 않아요." };
+  }
+  const d = new Date(v + "T00:00:00Z");
+  if (Number.isNaN(d.getTime()) || d.toISOString().substring(0, 10) !== v) {
+    return { ok: false, message: "없는 날짜예요." };
+  }
+  return { ok: true, value: v };
+}
+
+/** "HH:MM" (24시간) */
+function parseTimeString(input) {
+  const v = typeof input === "string" ? input.trim() : "";
+  const m = /^(\d{2}):(\d{2})$/.exec(v);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) {
+    return { ok: false, message: "시간 형식이 올바르지 않아요." };
+  }
+  return { ok: true, value: v };
+}
+
+module.exports = {
+  parseHourlyWage, MAX_HOURLY_WAGE,
+  parseWorkplaceName, MAX_NAME_LEN,
+  parseDateString, parseTimeString,
+};

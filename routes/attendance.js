@@ -6,6 +6,7 @@ const { mustApproveAttendance, mustBeMe, mustOwnBusiness, mustTouchAttendance, m
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
 const { kstToday } = require('../utils/kst');
+const { parseDateString, parseTimeString } = require('../utils/validate');
 
 // =========================================================
 // 🆕 [v10] shift_id로 예정 시간 가져오기
@@ -446,7 +447,18 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
   const { contract_id, date, clock_in_time, clock_out_time, status } = req.body;
   try {
     if (!clock_in_time) {
-      return res.status(400).json({ error: '출근 시간이 필요합니다' });
+      return res.status(400).json({ error: 'BAD_INPUT', message: '출근 시간을 입력해 주세요.' });
+    }
+
+    // ⚠️ date·시각은 아래에서 문자열로 이어 붙여 timestamptz 가 된다.
+    //    형식이 틀리면 DB 가 거부하고 앱에는 이유 없는 500 만 간다 (v57)
+    const d = parseDateString(date);
+    if (!d.ok) return res.status(400).json({ error: 'BAD_INPUT', message: d.message });
+    const ci = parseTimeString(clock_in_time);
+    if (!ci.ok) return res.status(400).json({ error: 'BAD_INPUT', message: ci.message });
+    if (clock_out_time) {
+      const co = parseTimeString(clock_out_time);
+      if (!co.ok) return res.status(400).json({ error: 'BAD_INPUT', message: co.message });
     }
 
     const clockIn = `${date}T${clock_in_time}:00+09:00`;
