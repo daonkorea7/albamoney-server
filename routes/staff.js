@@ -231,17 +231,38 @@ router.put('/wage/:contract_id', mustOwnContract(), async (req, res) => {
 });
 
 // 5. 알바생 해고 (계약 삭제)
+// ✅ 고용 종료 (v67 에서 고침)
+//
+// 전에는 `DELETE FROM staff_contracts` 로 계약 행을 통째로 지웠다. 두 가지가 잘못됐다:
+//
+// 1. **기록이 있는 알바생은 아예 지워지지 않았다.** attendance_logs·payroll_summaries
+//    가 그 계약을 가리켜 외래키에 걸리고 500 이 났다. 앱 확인창은
+//    "모든 출퇴근 기록도 삭제됩니다" 라고 약속하는데 실제로는 아무 일도
+//    일어나지 않았다 — v32 에서 걷어낸 가짜 "신고 완료" 와 같은 거짓말이다.
+// 2. **지워졌다면 그게 더 나빴다.** 사장님에게는 임금대장·근로계약서를 3년
+//    보관할 의무가 있고(근로기준법 제42조), 알바생은 받은 급여명세서를 볼 수
+//    있어야 한다. v34 계정 삭제에서 세운 그 원칙이 해고 버튼 하나로 깨졌다.
+//
+// 알바생 쪽 "일하는 곳 지우기"(contract.js)도 행을 지우지 않는다. 같은 자원인데
+// 사장님 쪽만 달랐던 것이다. 이제 양쪽 모두 status 만 바꾼다.
 router.delete('/:contract_id', mustOwnContract(), async (req, res) => {
   try {
     const { contract_id } = req.params;
 
-    await pool.query(`
-      DELETE FROM staff_contracts WHERE id = $1
-    `, [contract_id]);
+    const r = await pool.query(
+      `UPDATE staff_contracts SET status = 'ended' WHERE id = $1 RETURNING id`,
+      [contract_id]
+    );
+    if (r.rowCount === 0) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: '이미 종료된 계약이에요.' });
+    }
 
-    res.json({ success: true, message: '알바생 계약이 종료되었습니다' });
+    res.json({
+      success: true,
+      message: '고용을 종료했어요. 지난 출퇴근 기록과 급여명세서는 그대로 남아요.',
+    });
   } catch (err) {
-    console.error('알바생 해고 에러:', err);
+    console.error('고용 종료 에러:', err);
     serverError(res, err);
   }
 });

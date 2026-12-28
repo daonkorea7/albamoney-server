@@ -75,7 +75,12 @@ function guard(check, message) {
 /** 어디서 값을 꺼낼지. 주소(params) 를 먼저 보고 없으면 본문(body) 을 본다. */
 function pick(req, name) {
   const v = (req.params && req.params[name]) ?? (req.body && req.body[name]);
-  return v === undefined || v === null || v === '' ? null : Number(v);
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  // 숫자가 아니면 null. 전에는 NaN 이 그대로 SQL 로 가서
+  // "invalid input syntax for type integer" → 500 "권한 확인 중 문제가 생겼어요" 가 났다.
+  // 앱이 보내는 값은 아니지만 서버는 아무 값이나 받는다 (v54 의 교훈)
+  return Number.isFinite(n) ? n : null;
 }
 
 /** 그 user_id 가 나 자신인지 */
@@ -103,13 +108,18 @@ function mustOwnWorkplace(name = 'workplace_id') {
   return guard(async (req, me) => {
     const id = pick(req, name);
     if (id === null) return false;
+    // ⚠️ v67 에서 지점을 지울 수 있게 되면서 "이미 지워진 지점" 이라는
+    //    상태가 새로 생겼다. 한 WHERE 에 묶으면 그것이 "권한 없음" 으로
+    //    둔갑한다 — v39·v40·v48 에서 세 번 고친 그 구분이다.
+    //    **되돌리는 길을 만들면 그 자원의 가드도 같이 갈라야 한다.**
     const r = await pool.query(
-      `SELECT 1 FROM workplaces w
+      `SELECT b.owner_id FROM workplaces w
        JOIN businesses b ON w.business_id = b.id
-       WHERE w.id = $1 AND b.owner_id = $2`,
-      [id, me.id]
+       WHERE w.id = $1`,
+      [id]
     );
-    return r.rowCount > 0;
+    if (r.rowCount === 0) return '이미 지워진 지점이에요';
+    return r.rows[0].owner_id === me.id;
   });
 }
 
