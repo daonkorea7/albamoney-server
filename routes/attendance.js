@@ -5,6 +5,7 @@ const { serverError } = require('../utils/serverError');
 const { mustApproveAttendance, mustBeMe, mustOwnBusiness, mustTouchAttendance, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
+const { kstToday } = require('../utils/kst');
 
 // =========================================================
 // 🆕 [v10] shift_id로 예정 시간 가져오기
@@ -146,7 +147,10 @@ router.post('/checkin', mustTouchContract(), async (req, res) => {
   const { contract_id, method, clock_in, qr_code } = req.body;
   try {
     const clockInTime = clock_in || new Date().toISOString();
-    const today = new Date().toISOString().substring(0, 10);
+    // ⚠️ KST 기준이어야 한다. 서버가 UTC 라 한국 시간 00:00~09:00 에는
+    //    날짜가 하루 어긋났다 — 중복 검사도, 아래 getScheduledTimes 의
+    //    요일 판정(지각·연장의 기준)도 함께 틀어진다 (v57)
+    const today = kstToday();
 
     // 🔒 QR 출근은 "매장에 있다는 증거" 라 바로 승인된다. 그 증거를
     //    **서버가 확인해야** 한다.
@@ -165,8 +169,8 @@ router.post('/checkin', mustTouchContract(), async (req, res) => {
 
     const existing = await db.query(
       `SELECT id FROM attendance_logs 
-       WHERE contract_id = $1 
-         AND DATE(clock_in) = $2
+       WHERE contract_id = $1
+         AND (clock_in AT TIME ZONE 'Asia/Seoul')::date = $2::date
          AND clock_out IS NULL`,
       [contract_id, today]
     );
@@ -220,7 +224,9 @@ router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
   try {
     let clockOutTime;
     if (clock_out_time) {
-      const today = new Date().toISOString().substring(0, 10);
+      // ⚠️ KST 로 구해야 한다. UTC 로 뽑으면 한국 시간 새벽에 퇴근을
+      //    입력할 때 **날짜가 전날로 붙어 출근보다 빠른 기록**이 된다 (v57)
+      const today = kstToday();
       clockOutTime = `${today}T${clock_out_time}:00+09:00`;
     } else {
       clockOutTime = clock_out || new Date().toISOString();
