@@ -81,6 +81,7 @@ router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
       SELECT
         sc.id AS contract_id,
         u.name AS worker_name,
+        w.name AS workplace_name,
         sc.hourly_wage,
         COALESCE(SUM(
           EXTRACT(EPOCH FROM (
@@ -101,8 +102,8 @@ router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
       LEFT JOIN payroll_summaries ps
         ON ps.contract_id = sc.id AND ps.year = $2 AND ps.month = $3
       WHERE w.business_id = $1 AND sc.status = 'active'
-      GROUP BY sc.id, u.name, sc.hourly_wage
-      ORDER BY u.name ASC
+      GROUP BY sc.id, u.name, w.name, sc.hourly_wage
+      ORDER BY u.name ASC, w.name ASC
     `, [business_id, y, m]);
 
     let grossSum = 0;
@@ -119,6 +120,7 @@ router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
       return {
         contract_id: r.contract_id,
         worker_name: r.worker_name,
+        workplace_name: r.workplace_name,
         hourly_wage: p.wage,
         hours: p.hours,
         gross: p.gross,
