@@ -2,7 +2,8 @@
 const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
-const { mustBeMe, mustOwnWorkplace } = require('../utils/ownership');
+const { mustBeMe, mustOwnWorkplace, mustOwnBusiness } = require('../utils/ownership');
+const { parseWorkplaceName } = require('../utils/validate');
 const db = require('../db');
 const crypto = require('crypto');
 
@@ -196,6 +197,69 @@ router.post('/workplace/create', mustBeMe(), async (req, res) => {
 
 // ✅ 사업장 목록 조회 (Grace Period 자동 포함)
 //    🔧 본점이 항상 맨 위로 오도록 정렬 (is_main DESC → 생성순)
+// ============================================
+// ✅ 사업자 정보 수정 (v67)
+// 등록할 때 한 번 받고 고치는 길이 없었다. 상호명은 알바생의 근로계약서·
+// 문서 화면에도 뜨고, 사업자등록번호는 세금 신고에 쓰인다. 오타를 내면
+// 계정 삭제 말고는 방법이 없었다.
+//
+// 본점 매장 이름은 따라 바꾸지 않는다 — 등록할 때 상호를 복사했을 뿐이고,
+// 그 뒤 사장님이 따로 바꿨을 수 있다(PUT /workplace/:id/name).
+// ============================================
+router.patch('/business/:business_id', mustOwnBusiness(), async (req, res) => {
+  const { business_id } = req.params;
+  const { business_name, business_number } = req.body;
+  try {
+    const cur = await db.query(`SELECT * FROM businesses WHERE id = $1`, [business_id]);
+    if (cur.rows.length === 0) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: '이미 지워진 사업장이에요.' });
+    }
+
+    let name = cur.rows[0].name;
+    if (business_name !== undefined) {
+      const parsed = parseWorkplaceName(business_name);
+      if (!parsed.ok) {
+        // parseWorkplaceName 의 빈값 문구는 "일하는 곳" 기준이라 여기선 상호로 바꾼다
+        return res.status(400).json({
+          error: 'BAD_NAME',
+          message: parsed.message.replace('일하는 곳 이름', '상호명'),
+        });
+      }
+      name = parsed.value;
+    }
+
+    let bizNum = cur.rows[0].biz_number;
+    if (business_number !== undefined) {
+      const raw = normalizeBizNumber(business_number);
+      if (raw === '') {
+        bizNum = null;   // 비우는 것도 허용 — 간이과세자는 번호가 없을 수 있다
+      } else {
+        if (!isValidBizNumber(raw)) {
+          return res.status(400).json({ error: 'BAD_BIZ_NUMBER', message: '사업자등록번호가 올바르지 않아요. 10자리를 다시 확인해 주세요.' });
+        }
+        // 다른 사장님이 쓰는 번호인지 (등록 때와 같은 검사)
+        const dup = await db.query(
+          `SELECT id FROM businesses WHERE biz_number = $1 AND id <> $2`,
+          [raw, business_id]
+        );
+        if (dup.rows.length > 0) {
+          return res.status(400).json({ error: 'DUP_BIZ_NUMBER', message: '이미 다른 사업장이 쓰고 있는 사업자등록번호예요.' });
+        }
+        bizNum = raw;
+      }
+    }
+
+    const r = await db.query(
+      `UPDATE businesses SET name = $1, biz_number = $2 WHERE id = $3 RETURNING *`,
+      [name, bizNum, business_id]
+    );
+    res.json({ success: true, business: r.rows[0], message: '사업자 정보가 수정됐어요.' });
+  } catch (err) {
+    console.error('business update error:', err);
+    serverError(res, err);
+  }
+});
+
 router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
   try {
     const result = await db.query(
@@ -332,6 +396,56 @@ router.put('/workplace/:workplace_id/name', mustOwnWorkplace(), async (req, res)
     });
   } catch (err) {
     console.error('workplace name update error:', err);
+    serverError(res, err);
+  }
+});
+
+// ============================================
+// ✅ 지점 삭제 (v67)
+// 앱에 "지점 추가" 버튼이 있는데 지우는 길이 없었다. 오타로 만든 지점이
+// 영원히 남고, 그 QR 도 계속 유효해서 알바생이 잘못 연결될 수 있다.
+//
+// 범위를 좁게 잡았다 (v34 계정 삭제와 같은 생각 — 남의 기록은 지우지 않는다):
+//  · 본점(is_main)은 못 지운다. 사업장 자체이고 알바생 연결 경로가 사라진다
+//  · 알바생이 연결된 적이 있으면 못 지운다 — 지난 급여 근거가 끊긴다
+//  · 아무도 쓰지 않은 지점만 시간대와 함께 지운다
+// ============================================
+router.delete('/workplace/:workplace_id', mustOwnWorkplace(), async (req, res) => {
+  const { workplace_id } = req.params;
+  try {
+    const wp = await db.query(
+      `SELECT id, name, is_main FROM workplaces WHERE id = $1`,
+      [workplace_id]
+    );
+    if (wp.rows.length === 0) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: '이미 지워진 지점이에요.' });
+    }
+    if (wp.rows[0].is_main) {
+      return res.status(400).json({
+        error: 'MAIN_WORKPLACE',
+        message: '본점은 지울 수 없어요. 이름만 바꿀 수 있어요.',
+      });
+    }
+
+    // 종료된 계약도 센다 — 지난 기록의 주인이기 때문이다
+    const staff = await db.query(
+      `SELECT COUNT(*)::int AS n FROM staff_contracts WHERE workplace_id = $1`,
+      [workplace_id]
+    );
+    if (staff.rows[0].n > 0) {
+      return res.status(400).json({
+        error: 'HAS_STAFF',
+        message: `알바생 ${staff.rows[0].n}명이 연결된 지점이라 지울 수 없어요. 지난 급여 기록이 함께 사라지기 때문이에요.`,
+      });
+    }
+
+    // 시간대는 이 지점에만 딸린 것이라 함께 지운다
+    await db.query(`DELETE FROM workplace_shifts WHERE workplace_id = $1`, [workplace_id]);
+    await db.query(`DELETE FROM workplaces WHERE id = $1`, [workplace_id]);
+
+    res.json({ success: true, message: `${wp.rows[0].name} 지점을 지웠어요.` });
+  } catch (err) {
+    console.error('workplace delete error:', err);
     serverError(res, err);
   }
 });
