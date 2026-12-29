@@ -133,11 +133,14 @@ router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
   }
 });
 
-// ✅ 알바처 삭제 (비활성화)
+// ✅ 알바처 삭제 — 알바생이 그만두는 것
+//    행을 지우지 않는다. 출퇴근 기록·급여명세서가 이 계약을 가리키고,
+//    사장님에게는 3년 보관 의무가 있다 (v34·v67 과 같은 이유).
+//    'inactive'(사장님의 "잠시 쉼")가 아니라 'ended' 다 — 그만둔 것이다.
 router.delete('/workplace/:contract_id', mustTouchContract(), async (req, res) => {
   const { contract_id } = req.params;
   try {
-    await db.query(`UPDATE staff_contracts SET status = 'inactive' WHERE id = $1`, [contract_id]);
+    await db.query(`UPDATE staff_contracts SET status = 'ended' WHERE id = $1`, [contract_id]);
     res.json({ success: true });
   } catch (err) {
     serverError(res, err);
