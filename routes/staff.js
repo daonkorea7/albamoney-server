@@ -311,7 +311,13 @@ router.get('/dashboard/:business_id', mustOwnBusiness(), async (req, res) => {
     // (3) 오늘 총 근무시간 (approved, 진행중이면 현재까지)
     const hoursQ = await pool.query(`
       SELECT COALESCE(SUM(
-        EXTRACT(EPOCH FROM (COALESCE(al.clock_out, now()) - al.clock_in)) / 3600
+        GREATEST(0,
+          EXTRACT(EPOCH FROM (
+            COALESCE(al.billable_clock_out, al.clock_out, now())
+            - COALESCE(al.billable_clock_in, al.clock_in)
+          )) / 3600
+          - COALESCE(al.break_minutes, 0) / 60.0
+        )
       ), 0) AS hours
       FROM attendance_logs al
       JOIN staff_contracts sc ON al.contract_id = sc.id
