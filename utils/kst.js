@@ -21,4 +21,20 @@ function kstToday() {
   return new Date(Date.now() + KST_OFFSET_MS).toISOString().substring(0, 10);
 }
 
-module.exports = { kstToday, KST_OFFSET_MS };
+/**
+ * "YYYY-MM-DD" 의 다음 날 (v75)
+ *
+ * 야간 근무는 날짜가 하나로 안 끝난다. 22:00 에 출근해 02:00 에
+ * 퇴근하면 **퇴근은 다음 날**이다. 그런데 save-day 도
+ * getScheduledTimes 도 받은 날짜 하나를 출근·퇴근 양쪽에 그대로
+ * 붙여 왔다 — 그러면 퇴근이 출근보다 20시간 빠른 기록이 된다.
+ *
+ * Date 연산으로 더한다. 문자열을 잘라 +1 하면 월말·연말에 틀린다.
+ */
+function nextDay(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().substring(0, 10);
+}
+
+module.exports = { kstToday, nextDay, KST_OFFSET_MS };

@@ -5,7 +5,7 @@ const { serverError } = require('../utils/serverError');
 const { mustApproveAttendance, mustBeMe, mustOwnBusiness, mustTouchAttendance, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
-const { kstToday } = require('../utils/kst');
+const { kstToday, nextDay } = require('../utils/kst');
 const { isPayslipSent, payslipSentMessage } = require('../utils/payrollLock');
 const { parseDateString, parseTimeString } = require('../utils/validate');
 
@@ -26,9 +26,22 @@ async function getScheduledTimes(contract_id, date) {
     }
 
     const { start_time, end_time } = result.rows[0];
+
+    // 🌙 자정을 넘는 시간대(22:00~02:00)는 끝나는 날이 다음 날이다 (v75)
+    //
+    //    전에는 받은 날짜 하나를 양쪽에 그대로 붙였다. 그러면 야간
+    //    시간대의 scheduled_out 이 scheduled_in 보다 20시간 빨라져서,
+    //    정시에 퇴근해도 calculateBillable 이 "연장근무" 로 판정했다.
+    //    지각·조퇴 판정도 같이 틀어진다 — 임금이 걸린 숫자들이다.
+    const scheduled_in = `${date}T${start_time}+09:00`;
+    const sameDayOut = `${date}T${end_time}+09:00`;
+    const crossesMidnight = new Date(sameDayOut) <= new Date(scheduled_in);
+
     return {
-      scheduled_in: `${date}T${start_time}+09:00`,
-      scheduled_out: `${date}T${end_time}+09:00`,
+      scheduled_in,
+      scheduled_out: crossesMidnight
+        ? `${nextDay(date)}T${end_time}+09:00`
+        : sameDayOut,
     };
   } catch (err) {
     console.error('getScheduledTimes error:', err);
@@ -283,6 +296,16 @@ router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
       });
     }
 
+    // 🔒 퇴근이 출근보다 빠른 기록은 만들지 않는다 (v75)
+    //    실시간 퇴근은 자정을 넘겨도 kstToday() 가 다음 날을 주므로
+    //    정상 경로는 그대로 통과한다. 여기서 걸리는 것은 값이 이상한 때다.
+    if (new Date(clockOutTime) < new Date(log.clock_in)) {
+      return res.status(400).json({
+        error: "BAD_INPUT",
+        message: "퇴근 시간이 출근 시간보다 빨라요. 시간을 다시 확인해 주세요.",
+      });
+    }
+
     const billable = calculateBillable(
       log.clock_in, clockOutTime,
       log.scheduled_clock_in, log.scheduled_clock_out
@@ -531,7 +554,34 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
     }
 
     const clockIn = `${date}T${clock_in_time}:00+09:00`;
-    const clockOut = clock_out_time ? `${date}T${clock_out_time}:00+09:00` : null;
+
+    // 🌙 자정을 넘긴 근무는 퇴근이 다음 날이다 (v75)
+    //
+    // 🔴 전에는 퇴근도 같은 날짜에 붙였다. 22:00 출근 02:00 퇴근을
+    //    저장하면 clock_out 이 clock_in 보다 **20시간 빠른** 기록이
+    //    되고, 그 음수가 집계를 타고 번졌다 — 실제로 알바생 홈
+    //    -14.8시간, 사장님 대시보드 **-152,220원**(그 달 급여 전체가
+    //    음수)을 봤다. 급여 탭은 Math.max(0,...) 로 가려 0원이 떴는데,
+    //    4시간 일하고 0원이라 그것도 틀린 값이다.
+    //
+    //    편의점·술집 야간은 흔한 근무 형태라 특수한 경우가 아니다.
+    let clockOut = clock_out_time ? `${date}T${clock_out_time}:00+09:00` : null;
+    if (clockOut && new Date(clockOut) < new Date(clockIn)) {
+      clockOut = `${nextDay(date)}T${clock_out_time}:00+09:00`;
+    }
+
+    // 🔒 어떤 경로로도 "퇴근이 출근보다 빠른" 기록은 만들지 않는다 (v75)
+    //
+    //    위에서 다음 날로 밀었는데도 뒤집혀 있다면 값 자체가 이상한
+    //    것이다. 집계에서 Math.max(0, ...) 로 가리는 길도 있지만,
+    //    그러면 4시간 일하고 0원이 조용히 뜬다 — 데이터가 깨졌다는
+    //    사실만 숨겨진다. 입구에서 막고 이유를 알려 주는 쪽이 낫다.
+    if (clockOut && new Date(clockOut) < new Date(clockIn)) {
+      return res.status(400).json({
+        error: "BAD_INPUT",
+        message: "퇴근 시간이 출근 시간보다 빨라요. 시간을 다시 확인해 주세요.",
+      });
+    }
 
     const { scheduled_in, scheduled_out } = await getScheduledTimes(contract_id, date);
     const billable = calculateBillable(clockIn, clockOut, scheduled_in, scheduled_out);
