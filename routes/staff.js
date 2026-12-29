@@ -29,7 +29,8 @@ router.get('/list/:business_id', mustOwnBusiness(), async (req, res) => {
         ws.end_time AS shift_end_time,
         (
           SELECT COALESCE(SUM(
-            EXTRACT(EPOCH FROM (al.clock_out - al.clock_in)) / 3600
+            EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600
           ), 0)
           FROM attendance_logs al
           WHERE al.contract_id = sc.id
