@@ -279,6 +279,7 @@ router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), asyn
         ps.contract_id, ps.year, ps.month,
         ps.total_minutes, ps.gross_pay, ps.tax_amount, ps.net_pay, ps.sent_at,
         sc.hourly_wage,
+        sc.user_id AS worker_user_id,
         COALESCE(w.name, sc.workplace_name) AS workplace_name
       FROM payroll_summaries ps
       JOIN staff_contracts sc ON ps.contract_id = sc.id
@@ -287,9 +288,28 @@ router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), asyn
     `, [contract_id, year, month]);
 
     if (sumQ.rows.length === 0) {
-      return res.status(404).json({ success: false, error: '명세서를 찾을 수 없습니다' });
+      return res.status(404).json({ success: false, message: '급여명세서를 찾을 수 없어요.' });
     }
     const s = sumQ.rows[0];
+
+    // 🔒 회수한 명세서는 알바생에게 다시 보이면 안 된다 (v73)
+    //
+    //    회수(v42)는 행을 지우지 않고 sent_at 만 비운다. 목록
+    //    (worker-list)은 sent_at IS NOT NULL 로 거르는데 **상세는
+    //    아무 조건이 없어서**, 발송 알림을 뒤늦게 누르면 이미 회수된
+    //    명세서가 그대로 열렸다. 사장님이 금액을 고쳐 다시 보내려고
+    //    회수했는데 알바생은 옛 금액을 보고 있는 셈이다.
+    //
+    //    사장님은 발송 전 금액을 볼 권리가 있으므로 그대로 둔다.
+    //    가드(mustTouchContract)가 양쪽을 통과시키니 여기서 가른다
+    //    — "볼 수 있는가" 와 "누가 볼 수 있는가" 는 다른 질문이다 (v53)
+    const isWorker = req.me && Number(req.me.id) === Number(s.worker_user_id);
+    if (isWorker && !s.sent_at) {
+      return res.status(404).json({
+        success: false,
+        message: '사장님이 회수한 급여명세서예요. 다시 보내면 알림이 와요.',
+      });
+    }
 
     // 근무기록 (인정시간 기준 - 급여와 일치)
     const logsQ = await db.query(`
