@@ -29,8 +29,8 @@ router.get('/list/:business_id', mustOwnBusiness(), async (req, res) => {
         ws.end_time AS shift_end_time,
         (
           SELECT COALESCE(SUM(
-            EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600
+            (EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
           ), 0)
           FROM attendance_logs al
           WHERE al.contract_id = sc.id
@@ -326,10 +326,10 @@ router.get('/dashboard/:business_id', mustOwnBusiness(), async (req, res) => {
     // (4) 이번달 급여 지급 예정 + 원천징수 (approved & 퇴근완료, billable 우선)
     const payQ = await pool.query(`
       SELECT COALESCE(SUM(
-        (EXTRACT(EPOCH FROM (
+        ((EXTRACT(EPOCH FROM (
           COALESCE(al.billable_clock_out, al.clock_out)
           - COALESCE(al.billable_clock_in, al.clock_in)
-        )) / 3600) * sc.hourly_wage
+        )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0) * sc.hourly_wage
       ), 0) AS gross
       FROM attendance_logs al
       JOIN staff_contracts sc ON al.contract_id = sc.id
@@ -393,10 +393,10 @@ router.get('/payroll/:business_id', mustOwnBusiness(), async (req, res) => {
         u.name AS worker_name,
         sc.hourly_wage,
         COALESCE(SUM(
-          EXTRACT(EPOCH FROM (
+          (EXTRACT(EPOCH FROM (
             COALESCE(al.billable_clock_out, al.clock_out)
             - COALESCE(al.billable_clock_in, al.clock_in)
-          )) / 3600
+          )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
         ), 0) AS hours
       FROM staff_contracts sc
       JOIN workplaces w ON sc.workplace_id = w.id

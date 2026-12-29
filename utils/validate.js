@@ -98,4 +98,24 @@ module.exports = {
   parseHourlyWage, MAX_HOURLY_WAGE,
   parseWorkplaceName, MAX_NAME_LEN,
   parseDateString, parseTimeString,
+  parseBreakMinutes,
 };
+
+/**
+ * 휴게시간(분) — 0 ~ 1440, 정수 (v78)
+ *
+ * 🔴 전에는 앱 manual-checkin 이 휴게시간을 화면에서만 빼고 서버에는
+ *    보내지 않았다. 그래서 "8시간" 이라고 보여주고 9시간치 급여가
+ *    계산됐고, 앱을 다시 켜면 휴게가 사라져 화면마저 틀려졌다.
+ *
+ * 안 보내면 0 (QR·수동 출퇴근 화면에는 휴게 입력이 없다).
+ * 잘못된 값은 null — 호출부가 400 으로 돌려준다.
+ */
+function parseBreakMinutes(raw) {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) return null;
+  if (n < 0 || n > 1440) return null;
+  return n;
+}
+

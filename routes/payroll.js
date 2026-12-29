@@ -13,10 +13,10 @@ const { sendPushToUser } = require('../utils/push');
 async function getMonthlyHours(contract_id, year, month) {
   const q = await db.query(`
     SELECT COALESCE(SUM(
-      EXTRACT(EPOCH FROM (
+      (EXTRACT(EPOCH FROM (
         COALESCE(al.billable_clock_out, al.clock_out)
         - COALESCE(al.billable_clock_in, al.clock_in)
-      )) / 3600
+      )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
     ), 0) AS hours
     FROM attendance_logs al
     WHERE al.contract_id = $1
@@ -85,10 +85,10 @@ router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
         w.name AS workplace_name,
         sc.hourly_wage,
         COALESCE(SUM(
-          EXTRACT(EPOCH FROM (
+          (EXTRACT(EPOCH FROM (
             COALESCE(al.billable_clock_out, al.clock_out)
             - COALESCE(al.billable_clock_in, al.clock_in)
-          )) / 3600
+          )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
         ), 0) AS hours,
         MAX(ps.sent_at) AS sent_at
       FROM staff_contracts sc
@@ -319,10 +319,10 @@ router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), asyn
         al.clock_out,
         al.billable_clock_in,
         al.billable_clock_out,
-        EXTRACT(EPOCH FROM (
+        (EXTRACT(EPOCH FROM (
           COALESCE(al.billable_clock_out, al.clock_out)
           - COALESCE(al.billable_clock_in, al.clock_in)
-        )) / 3600 AS hours
+        )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0 AS hours
       FROM attendance_logs al
       WHERE al.contract_id = $1
         AND al.status = 'approved'

@@ -113,8 +113,8 @@ router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
            ), 0
          ) AS this_month_platform,
          COALESCE(
-           (SELECT ROUND(SUM(EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in)))/3600)::numeric, 1)
+           (SELECT ROUND(SUM((EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
+            - COALESCE(al.billable_clock_in, al.clock_in)))/3600) - COALESCE(al.break_minutes, 0) / 60.0)::numeric, 1)
             FROM attendance_logs al
             WHERE al.contract_id = sc.id
               AND al.status = 'approved'
@@ -252,8 +252,8 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
         sc.workplace_name,
         sc.hourly_wage,
         COALESCE(SUM(
-          EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600
+          (EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
         ), 0) as total_hours
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
@@ -294,8 +294,8 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
         sc.hourly_wage,
         w.attendance_mode,
         COALESCE(SUM(
-          EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600
+          (EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
         ), 0) as total_hours
       FROM staff_contracts sc
       LEFT JOIN workplaces w ON sc.workplace_id = w.id
@@ -398,8 +398,8 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
     const manualResult = await db.query(`
       SELECT 
         sc.id as contract_id, sc.workplace_name, sc.hourly_wage,
-        COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600), 0) as total_hours
+        COALESCE(SUM((EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0), 0) as total_hours
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
@@ -428,8 +428,8 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
     const qrResult = await db.query(`
       SELECT 
         sc.id as contract_id, sc.workplace_name, sc.hourly_wage,
-        COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600), 0) as total_hours
+        COALESCE(SUM((EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0), 0) as total_hours
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
@@ -496,8 +496,8 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
         sc.workplace_name,
         sc.workplace_type AS type,
         sc.hourly_wage,
-        EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600 AS hours
+        (EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0 AS hours
       FROM attendance_logs al
       JOIN staff_contracts sc ON al.contract_id = sc.id
       WHERE sc.user_id = $1

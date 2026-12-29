@@ -8,7 +8,7 @@ const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
 const { kstToday, nextDay } = require('../utils/kst');
 const { isPayslipSent, payslipSentMessage } = require('../utils/payrollLock');
-const { parseDateString, parseTimeString } = require('../utils/validate');
+const { parseDateString, parseTimeString, parseBreakMinutes } = require('../utils/validate');
 
 // =========================================================
 // 🆕 [v10] shift_id로 예정 시간 가져오기
@@ -520,10 +520,19 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
 
 // ✅ 날짜+시간 지정 출퇴근 저장 (수동 출퇴근 요청도 여기로 옴)
 router.post('/save-day', mustTouchContract(), async (req, res) => {
-  const { contract_id, date, clock_in_time, clock_out_time, status } = req.body;
+  const { contract_id, date, clock_in_time, clock_out_time, status, break_minutes } = req.body;
   try {
     if (!clock_in_time) {
       return res.status(400).json({ error: 'BAD_INPUT', message: '출근 시간을 입력해 주세요.' });
+    }
+
+    // 휴게시간 (v78). 전에는 앱이 화면에서만 빼고 서버엔 안 보냈다.
+    const brk = parseBreakMinutes(break_minutes);
+    if (brk === null) {
+      return res.status(400).json({
+        error: 'BAD_INPUT',
+        message: '휴게시간은 0분부터 24시간까지 넣을 수 있어요.',
+      });
     }
 
     // ⚠️ date·시각은 아래에서 문자열로 이어 붙여 timestamptz 가 된다.
@@ -584,6 +593,18 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
       });
     }
 
+    // 휴게가 근무시간보다 길면 급여가 음수가 된다 (v78).
+    // 위 역전 검사와 같은 이유로 입구에서 막는다.
+    if (clockOut && brk > 0) {
+      const workedMin = (new Date(clockOut) - new Date(clockIn)) / 60000;
+      if (brk >= workedMin) {
+        return res.status(400).json({
+          error: "BAD_INPUT",
+          message: "휴게시간이 근무시간보다 길어요. 시간을 다시 확인해 주세요.",
+        });
+      }
+    }
+
     const { scheduled_in, scheduled_out } = await getScheduledTimes(contract_id, date);
     const billable = calculateBillable(clockIn, clockOut, scheduled_in, scheduled_out);
 
@@ -624,13 +645,14 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
          SET clock_in = $1, clock_out = $2, status = $3,
              scheduled_clock_in = $4, scheduled_clock_out = $5,
              billable_clock_in = $6, billable_clock_out = $7,
-             is_late = $8, is_early_leave = $9, is_overtime = $10
-         WHERE id = $11 RETURNING *`,
+             is_late = $8, is_early_leave = $9, is_overtime = $10,
+             break_minutes = $11
+         WHERE id = $12 RETURNING *`,
         [clockIn, clockOut, finalStatus,
          scheduled_in, scheduled_out,
          billable.billable_in, billable.billable_out,
          billable.is_late, billable.is_early_leave, billable.is_overtime,
-         existing.rows[0].id]
+         brk, existing.rows[0].id]
       );
     } else {
       result = await db.query(
@@ -638,13 +660,13 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
           (contract_id, clock_in, clock_out, method, status,
            scheduled_clock_in, scheduled_clock_out,
            billable_clock_in, billable_clock_out,
-           is_late, is_early_leave, is_overtime)
-         VALUES ($1, $2, $3, 'manual', $4, $5, $6, $7, $8, $9, $10, $11) 
+           is_late, is_early_leave, is_overtime, break_minutes)
+         VALUES ($1, $2, $3, 'manual', $4, $5, $6, $7, $8, $9, $10, $11, $12) 
          RETURNING *`,
         [contract_id, clockIn, clockOut, finalStatus,
          scheduled_in, scheduled_out,
          billable.billable_in, billable.billable_out,
-         billable.is_late, billable.is_early_leave, billable.is_overtime]
+         billable.is_late, billable.is_early_leave, billable.is_overtime, brk]
       );
     }
 

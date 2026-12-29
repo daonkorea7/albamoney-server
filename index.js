@@ -50,6 +50,19 @@ async function ensureSchema() {
   } catch (err) {
     console.error('⚠️ users.deleted_at 확인 실패(서버는 계속 뜬다):', err.message);
   }
+
+  // 휴게시간 (v78)
+  //
+  // 🔴 전에는 앱 manual-checkin 화면이 휴게시간을 받아 **화면에서만** 빼고
+  //    서버에는 보내지 않았다. 10:00~19:00 에 휴게 1시간이면 화면은
+  //    "8시간" 인데 급여는 9시간치로 계산됐고, 앱을 다시 켜면 휴게가
+  //    사라져 화면 숫자마저 9시간으로 늘었다. 어디에도 저장되지 않는
+  //    값이었다.
+  try {
+    await db.query('ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS break_minutes INTEGER NOT NULL DEFAULT 0');
+  } catch (err) {
+    console.error('⚠️ attendance_logs.break_minutes 확인 실패(서버는 계속 뜬다):', err.message);
+  }
   try {
     // 한 알바생에게 서명 대기 계약서는 한 장만. 두 장이 떠 있으면
     // 알바생은 어느 것에 서명해야 할지 알 수 없다.
