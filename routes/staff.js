@@ -34,8 +34,8 @@ router.get('/list/:business_id', mustOwnBusiness(), async (req, res) => {
           WHERE al.contract_id = sc.id
             AND al.clock_out IS NOT NULL
             AND al.status = 'approved'
-            AND EXTRACT(MONTH FROM al.clock_in) = EXTRACT(MONTH FROM CURRENT_DATE)
-            AND EXTRACT(YEAR FROM al.clock_in) = EXTRACT(YEAR FROM CURRENT_DATE)
+            AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(MONTH FROM (now() AT TIME ZONE 'Asia/Seoul'))
+            AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(YEAR FROM (now() AT TIME ZONE 'Asia/Seoul'))
         ) AS month_hours,
         (
           -- 지금 근무중 = 오늘(한국시간) 승인된 출근 기록인데 아직 퇴근을 안 찍은 것.
@@ -99,8 +99,8 @@ router.get('/detail/:contract_id', mustTouchContract(), async (req, res) => {
       SELECT *
       FROM attendance_logs
       WHERE contract_id = $1
-        AND EXTRACT(MONTH FROM clock_in) = EXTRACT(MONTH FROM CURRENT_DATE)
-        AND EXTRACT(YEAR FROM clock_in) = EXTRACT(YEAR FROM CURRENT_DATE)
+        AND EXTRACT(MONTH FROM (clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(MONTH FROM (now() AT TIME ZONE 'Asia/Seoul'))
+        AND EXTRACT(YEAR FROM (clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(YEAR FROM (now() AT TIME ZONE 'Asia/Seoul'))
       ORDER BY clock_in DESC
     `, [contract_id]);
 

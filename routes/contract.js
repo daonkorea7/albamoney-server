@@ -107,8 +107,8 @@ router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
            (SELECT SUM(pe.amount) 
             FROM platform_earnings pe 
             WHERE pe.contract_id = sc.id
-              AND EXTRACT(MONTH FROM pe.earned_date) = EXTRACT(MONTH FROM NOW())
-              AND EXTRACT(YEAR FROM pe.earned_date) = EXTRACT(YEAR FROM NOW())
+              AND EXTRACT(MONTH FROM pe.earned_date) = EXTRACT(MONTH FROM (now() AT TIME ZONE 'Asia/Seoul'))
+              AND EXTRACT(YEAR FROM pe.earned_date) = EXTRACT(YEAR FROM (now() AT TIME ZONE 'Asia/Seoul'))
            ), 0
          ) AS this_month_platform,
          COALESCE(
@@ -116,8 +116,8 @@ router.get('/workplace/list/:user_id', mustBeMe(), async (req, res) => {
             FROM attendance_logs al
             WHERE al.contract_id = sc.id
               AND al.status = 'approved'
-              AND EXTRACT(MONTH FROM al.clock_in) = EXTRACT(MONTH FROM NOW())
-              AND EXTRACT(YEAR FROM al.clock_in) = EXTRACT(YEAR FROM NOW())
+              AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(MONTH FROM (now() AT TIME ZONE 'Asia/Seoul'))
+              AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(YEAR FROM (now() AT TIME ZONE 'Asia/Seoul'))
            ), 0
          ) AS this_month_hours
        FROM staff_contracts sc
@@ -255,8 +255,8 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
-        AND EXTRACT(YEAR FROM al.clock_in) = $2
-        AND EXTRACT(MONTH FROM al.clock_in) = $3
+        AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $2
+        AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
         AND al.clock_out IS NOT NULL
         AND al.status != 'rejected'
       WHERE sc.user_id = $1
@@ -297,8 +297,8 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
       LEFT JOIN workplaces w ON sc.workplace_id = w.id
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
-        AND EXTRACT(YEAR FROM al.clock_in) = $2
-        AND EXTRACT(MONTH FROM al.clock_in) = $3
+        AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $2
+        AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
         AND al.clock_out IS NOT NULL
         AND al.status = 'approved'
       WHERE sc.user_id = $1
@@ -398,8 +398,8 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
-        AND EXTRACT(YEAR FROM al.clock_in) = $2
-        AND EXTRACT(MONTH FROM al.clock_in) = $3
+        AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $2
+        AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
         AND al.clock_out IS NOT NULL
         AND al.status != 'rejected'
       WHERE sc.user_id = $1 AND sc.workplace_type = 'manual' AND sc.status = 'active'
@@ -427,8 +427,8 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
-        AND EXTRACT(YEAR FROM al.clock_in) = $2
-        AND EXTRACT(MONTH FROM al.clock_in) = $3
+        AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $2
+        AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
         AND al.clock_out IS NOT NULL
         AND al.status = 'approved'
       WHERE sc.user_id = $1 AND sc.workplace_type = 'qr' AND sc.status = 'active'
@@ -497,8 +497,8 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
         AND sc.status = 'active'
         AND sc.workplace_type IN ('qr', 'manual')
         AND al.clock_out IS NOT NULL
-        AND EXTRACT(YEAR FROM al.clock_in) = $2
-        AND EXTRACT(MONTH FROM al.clock_in) = $3
+        AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $2
+        AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
         AND (
           (sc.workplace_type = 'qr' AND al.status = 'approved')
           OR (sc.workplace_type = 'manual' AND al.status != 'rejected')

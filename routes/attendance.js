@@ -81,6 +81,30 @@ function calculateBillable(actual_in, actual_out, scheduled_in, scheduled_out) {
     }
   }
 
+  // 🔴 billable 이 뒤집히면 급여가 음수가 된다 (v72)
+  //
+  //    위 두 규칙은 따로 보면 맞는데 겹치면 역전한다:
+  //    일찍 오면 billable_in 을 시프트 시작으로 **올리고**,
+  //    일찍 가면 billable_out 을 실제 퇴근으로 **내린다**.
+  //    시프트 10:00~15:00 에 08:00 출근 09:00 퇴근이면
+  //    billable 이 10:00 ~ 09:00 — 마이너스 1시간이다.
+  //
+  //    payroll.js 는 Math.max(0, ...) 로 가려 주지만 사장님
+  //    대시보드는 안 가려서 이번 달 급여가 통째로 음수가 됐다
+  //    (54,180원 → -7,740원 을 실제로 봤다). 음수 한 건이 다른
+  //    사람의 정당한 급여까지 깎는다.
+  //
+  //    시프트가 시작하기 전에 일을 마쳤다면 그 시간대의 근무가
+  //    아니다. 실제로 일한 시간을 그대로 인정한다.
+  if (result.billable_in && result.billable_out) {
+    const bIn = new Date(result.billable_in).getTime();
+    const bOut = new Date(result.billable_out).getTime();
+    if (bOut < bIn) {
+      result.billable_in = actual_in;
+      result.billable_out = actual_out;
+    }
+  }
+
   return result;
 }
 
@@ -360,8 +384,8 @@ router.get('/:contract_id', mustTouchContract(), async (req, res) => {
     const result = await db.query(
       `SELECT * FROM attendance_logs 
        WHERE contract_id = $1
-         AND EXTRACT(YEAR FROM clock_in) = $2
-         AND EXTRACT(MONTH FROM clock_in) = $3
+         AND EXTRACT(YEAR FROM (clock_in AT TIME ZONE 'Asia/Seoul')) = $2
+         AND EXTRACT(MONTH FROM (clock_in AT TIME ZONE 'Asia/Seoul')) = $3
        ORDER BY clock_in ASC`,
       [req.params.contract_id, year, month]
     );
@@ -538,7 +562,7 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
       ownerId === null || askedByOwner ? (status || 'approved') : 'pending';
 
     const existing = await db.query(
-      `SELECT id FROM attendance_logs WHERE contract_id = $1 AND DATE(clock_in) = $2`,
+      `SELECT id FROM attendance_logs WHERE contract_id = $1 AND (clock_in AT TIME ZONE 'Asia/Seoul')::date = $2`,
       [contract_id, date]
     );
 
