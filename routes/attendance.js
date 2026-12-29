@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
+const { calcTax } = require("../utils/tax");
 const { mustApproveAttendance, mustBeMe, mustOwnBusiness, mustTouchAttendance, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
@@ -820,7 +821,7 @@ router.get('/income/:user_id', mustBeMe(), async (req, res) => {
       .sort((a, b) => b.total_pay - a.total_pay);
 
     const total_pay = records.reduce((s, r) => s + r.pay, 0);
-    const tax = Math.floor(total_pay * 0.033);
+    const tax = calcTax(total_pay);
     const net_pay = total_pay - tax;
 
     res.json({

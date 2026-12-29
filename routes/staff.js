@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
+const { calcTax } = require("../utils/tax");
 const { mustOwnBusiness, mustOwnContract, mustTouchContract } = require('../utils/ownership');
 const { parseHourlyWage } = require('../utils/validate');
 const pool = require('../db');
@@ -341,7 +342,7 @@ router.get('/dashboard/:business_id', mustOwnBusiness(), async (req, res) => {
             = EXTRACT(YEAR FROM (now() AT TIME ZONE 'Asia/Seoul'))
     `, [business_id]);
     const month_gross = Math.round(Number(payQ.rows[0].gross));
-    const month_tax = Math.round(month_gross * 0.033);
+    const month_tax = calcTax(month_gross);
 
     // (5) 승인 대기 건수
     const pendingQ = await pool.query(`
@@ -417,7 +418,7 @@ router.get('/payroll/:business_id', mustOwnBusiness(), async (req, res) => {
       const raw = hours * wage;
       rawGross += raw;
       const gross = Math.round(raw);
-      const tax = Math.round(gross * 0.033);
+      const tax = calcTax(gross);
       return {
         contract_id: r.contract_id,
         worker_name: r.worker_name,
@@ -430,7 +431,7 @@ router.get('/payroll/:business_id', mustOwnBusiness(), async (req, res) => {
 
     // 합계는 raw 합을 한 번에 반올림 → owner 홈 대시보드 금액과 동일
     const gross_total = Math.round(rawGross);
-    const tax_total = Math.round(gross_total * 0.033);
+    const tax_total = calcTax(gross_total);
     const net_total = gross_total - tax_total;
 
     // 급여 많은 순 정렬

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
+const { calcTax } = require("../utils/tax");
 const { mustBeMe, mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
@@ -30,7 +31,7 @@ async function getMonthlyHours(contract_id, year, month) {
 function calcPay(hours, hourly_wage) {
   const wage = parseInt(hourly_wage, 10) || 0;
   const gross = Math.round(hours * wage);
-  const tax = Math.round(gross * 0.033);
+  const tax = calcTax(gross);
   return {
     wage,
     hours: Math.round(hours * 10) / 10,

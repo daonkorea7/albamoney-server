@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
+const { calcTax } = require("../utils/tax");
 const { mustBeContractWorker, mustBeMe, mustOwnEarning, mustOwnWorkplace, mustTouchContract } = require('../utils/ownership');
 const { parseHourlyWage, parseWorkplaceName } = require('../utils/validate');
 const db = require('../db');
@@ -353,7 +354,7 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
     });
 
     const grossTotal = manualTotal + platformTotal + qrTotal;
-    const taxAmount = Math.round(grossTotal * 0.033);
+    const taxAmount = calcTax(grossTotal);
     const netTotal = grossTotal - taxAmount;
 
     res.json({
@@ -477,7 +478,7 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
     });
 
     const grossTotal = manualTotal + platformTotal + qrTotal;
-    const taxAmount = Math.round(grossTotal * 0.033);
+    const taxAmount = calcTax(grossTotal);
     const netTotal = grossTotal - taxAmount;
 
     // ---- 일별 상세 기록 (QR + 직접입력 출퇴근) ----
