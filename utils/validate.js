@@ -94,11 +94,54 @@ function parseTimeString(input) {
   return { ok: true, value: v };
 }
 
+
+/**
+ * 시간대 이름 (v87). 일하는 곳 이름과 길이 기준을 맞춘다
+ */
+function parseShiftName(input) {
+  const name = typeof input === 'string' ? input.trim() : '';
+  if (!name) return { ok: false, message: '시간대 이름을 입력해 주세요.' };
+  if (name.length > MAX_NAME_LEN) {
+    return { ok: false, message: `이름은 ${MAX_NAME_LEN}자까지 넣을 수 있어요.` };
+  }
+  return { ok: true, value: name };
+}
+
+/**
+ * 시간대의 시각 (v87)
+ *
+ * parseTimeString 은 "HH:MM" 만 받는데, DB 는 "22:00:00" 으로 돌려준다.
+ * 앱의 **지점 복사**(owner/qr.tsx)가 조회한 값을 그대로 다시 보내므로
+ * 초까지 받아야 한다. 안 그러면 지점 추가가 통째로 깨진다
+ */
+function parseShiftTime(input) {
+  const v = typeof input === 'string' ? input.trim() : '';
+  if (/^\d{2}:\d{2}:\d{2}$/.test(v)) return parseTimeString(v.substring(0, 5));
+  return parseTimeString(v);
+}
+
+/**
+ * 한 시간대에 몇 명까지 (v87). 전에는 검증이 없어 -5 도 저장됐고
+ * integer 범위를 넘으면 이유 없는 500 이 났다 (v21 금액과 같은 함정)
+ */
+const MAX_SHIFT_WORKERS = 999;
+function parseMaxWorkers(input) {
+  if (input === null || input === undefined || input === '') return { ok: true, value: 1 };
+  const n = Number(input);
+  if (!Number.isInteger(n)) return { ok: false, message: '인원은 정수로 넣어 주세요.' };
+  if (n < 1) return { ok: false, message: '인원은 1명 이상이어야 해요.' };
+  if (n > MAX_SHIFT_WORKERS) {
+    return { ok: false, message: `인원은 ${MAX_SHIFT_WORKERS}명까지 넣을 수 있어요.` };
+  }
+  return { ok: true, value: n };
+}
+
 module.exports = {
   parseHourlyWage, MAX_HOURLY_WAGE,
   parseWorkplaceName, MAX_NAME_LEN,
   parseDateString, parseTimeString,
   parseBreakMinutes,
+  parseShiftName, parseShiftTime, parseMaxWorkers,
 };
 
 /**
