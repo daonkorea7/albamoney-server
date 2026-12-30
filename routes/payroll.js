@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
 const { calcTax } = require("../utils/tax");
-const { SUM_PAID_AMOUNT, LOG_WAGE } = require('../utils/workHours');
+const { SUM_PAID_AMOUNT } = require('../utils/workHours');
 const { mustBeMe, mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
@@ -327,13 +327,12 @@ router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), asyn
         al.clock_out,
         al.billable_clock_in,
         al.billable_clock_out,
-        ${LOG_WAGE} AS log_wage,
+        al.hourly_wage AS log_wage,   -- 박힌 값이 있을 때만 쓴다 (없으면 역산, v81)
         (EXTRACT(EPOCH FROM (
           COALESCE(al.billable_clock_out, al.clock_out)
           - COALESCE(al.billable_clock_in, al.clock_in)
         )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0 AS hours
       FROM attendance_logs al
-      JOIN staff_contracts sc ON al.contract_id = sc.id
       WHERE al.contract_id = $1
         AND al.status = 'approved'
         AND al.clock_out IS NOT NULL
@@ -342,13 +341,27 @@ router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), asyn
       ORDER BY al.clock_in DESC
     `, [contract_id, year, month]);
 
-    const wage = parseInt(s.hourly_wage, 10) || 0;
+    // 급여명세서는 보낸 시점의 숫자가 진실이다. 총액·시간은
+    // payroll_summaries 에 박혀 있는데 시급만 계약의 현재 값을 읽어서,
+    // 시급을 올리면 **같은 명세서 안에서** "시급 12,000원 × 1시간 →
+    // 총액 10,320원" 이 됐다. 근로기준법 제48조가 계산 방법을 요구하는
+    // 서류인데 계산식이 안 맞는 셈이다.
+    //
+    // v81 부터 새 기록에는 당시 시급이 박히지만 옛 기록은 알 길이 없다.
+    // 그래서 저장된 총액에서 역산한다 — 그 명세서 안에서는 늘 맞는다.
+    const contractWage = parseInt(s.hourly_wage, 10) || 0;
+    const storedHours = (Number(s.total_minutes) || 0) / 60;
+    const wage =
+      storedHours > 0 && Number(s.gross_pay) > 0
+        ? Math.round(Number(s.gross_pay) / storedHours)
+        : contractWage;
     const logs = logsQ.rows.map((r) => {
       const hours = Math.max(0, parseFloat(r.hours) || 0);
       return {
         clock_in: r.billable_clock_in || r.clock_in,
         clock_out: r.billable_clock_out || r.clock_out,
         hours: Math.round(hours * 100) / 100,
+        // 기록에 박힌 시급이 있으면 그것, 없으면 명세서에서 역산한 값
         pay: Math.round(hours * (parseInt(r.log_wage, 10) || wage)),
       };
     });
