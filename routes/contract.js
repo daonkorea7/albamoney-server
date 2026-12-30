@@ -266,8 +266,12 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
         AND al.status != 'rejected'
       WHERE sc.user_id = $1
         AND sc.workplace_type = 'manual'
-        AND sc.status = 'active'
       GROUP BY sc.id, sc.workplace_name, sc.hourly_wage
+      -- 그만둔 사람도 **그 달 근무가 있으면** 보여준다 (v84)
+      -- status='active' 만 보면, 12월 중순에 그만둔 사람의 12월 수입이
+      -- 아직 못 받은 돈인데도 화면에서 사라진다. 다음 달이 되면 그 달
+      -- 근무가 없어 자연히 빠진다. (sc.id 가 PK 라 HAVING 에서 sc.* 를 쓸 수 있다)
+      HAVING sc.status = 'active' OR COUNT(al.id) > 0
     `, [user_id, y, m]);
 
     // 플랫폼 알바처 수입 (건수 합계 포함)
@@ -284,8 +288,12 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
         AND EXTRACT(MONTH FROM pe.earned_date) = $3
       WHERE sc.user_id = $1
         AND sc.workplace_type = 'platform'
-        AND sc.status = 'active'
       GROUP BY sc.id, sc.workplace_name
+      -- 그만둔 사람도 **그 달 근무가 있으면** 보여준다 (v84)
+      -- status='active' 만 보면, 12월 중순에 그만둔 사람의 12월 수입이
+      -- 아직 못 받은 돈인데도 화면에서 사라진다. 다음 달이 되면 그 달
+      -- 근무가 없어 자연히 빠진다. (sc.id 가 PK 라 HAVING 에서 sc.* 를 쓸 수 있다)
+      HAVING sc.status = 'active' OR COUNT(pe.id) > 0
     `, [user_id, y, m]);
 
     // QR 알바처 수입 (workplaces JOIN으로 attendance_mode 포함)
@@ -310,8 +318,12 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
         AND al.status = 'approved'
       WHERE sc.user_id = $1
         AND sc.workplace_type = 'qr'
-        AND sc.status = 'active'
       GROUP BY sc.id, sc.workplace_name, sc.hourly_wage, w.attendance_mode
+      -- 그만둔 사람도 **그 달 근무가 있으면** 보여준다 (v84)
+      -- status='active' 만 보면, 12월 중순에 그만둔 사람의 12월 수입이
+      -- 아직 못 받은 돈인데도 화면에서 사라진다. 다음 달이 되면 그 달
+      -- 근무가 없어 자연히 빠진다. (sc.id 가 PK 라 HAVING 에서 sc.* 를 쓸 수 있다)
+      HAVING sc.status = 'active' OR COUNT(al.id) > 0
     `, [user_id, y, m]);
 
     // 직접입력 수입 계산
@@ -411,8 +423,13 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
         AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
         AND al.clock_out IS NOT NULL
         AND al.status != 'rejected'
-      WHERE sc.user_id = $1 AND sc.workplace_type = 'manual' AND sc.status = 'active'
+      WHERE sc.user_id = $1 AND sc.workplace_type = 'manual'
       GROUP BY sc.id, sc.workplace_name, sc.hourly_wage
+      -- 그만둔 사람도 **그 달 근무가 있으면** 보여준다 (v84)
+      -- status='active' 만 보면, 12월 중순에 그만둔 사람의 12월 수입이
+      -- 아직 못 받은 돈인데도 화면에서 사라진다. 다음 달이 되면 그 달
+      -- 근무가 없어 자연히 빠진다. (sc.id 가 PK 라 HAVING 에서 sc.* 를 쓸 수 있다)
+      HAVING sc.status = 'active' OR COUNT(al.id) > 0
     `, [user_id, y, m]);
 
     const platformResult = await db.query(`
@@ -425,8 +442,13 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
         ON pe.contract_id = sc.id
         AND EXTRACT(YEAR FROM pe.earned_date) = $2
         AND EXTRACT(MONTH FROM pe.earned_date) = $3
-      WHERE sc.user_id = $1 AND sc.workplace_type = 'platform' AND sc.status = 'active'
+      WHERE sc.user_id = $1 AND sc.workplace_type = 'platform'
       GROUP BY sc.id, sc.workplace_name
+      -- 그만둔 사람도 **그 달 근무가 있으면** 보여준다 (v84)
+      -- status='active' 만 보면, 12월 중순에 그만둔 사람의 12월 수입이
+      -- 아직 못 받은 돈인데도 화면에서 사라진다. 다음 달이 되면 그 달
+      -- 근무가 없어 자연히 빠진다. (sc.id 가 PK 라 HAVING 에서 sc.* 를 쓸 수 있다)
+      HAVING sc.status = 'active' OR COUNT(pe.id) > 0
     `, [user_id, y, m]);
 
     const qrResult = await db.query(`
@@ -442,8 +464,13 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
         AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
         AND al.clock_out IS NOT NULL
         AND al.status = 'approved'
-      WHERE sc.user_id = $1 AND sc.workplace_type = 'qr' AND sc.status = 'active'
+      WHERE sc.user_id = $1 AND sc.workplace_type = 'qr'
       GROUP BY sc.id, sc.workplace_name, sc.hourly_wage
+      -- 그만둔 사람도 **그 달 근무가 있으면** 보여준다 (v84)
+      -- status='active' 만 보면, 12월 중순에 그만둔 사람의 12월 수입이
+      -- 아직 못 받은 돈인데도 화면에서 사라진다. 다음 달이 되면 그 달
+      -- 근무가 없어 자연히 빠진다. (sc.id 가 PK 라 HAVING 에서 sc.* 를 쓸 수 있다)
+      HAVING sc.status = 'active' OR COUNT(al.id) > 0
     `, [user_id, y, m]);
 
     let manualTotal = 0;
@@ -505,8 +532,9 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
             - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0 AS hours
       FROM attendance_logs al
       JOIN staff_contracts sc ON al.contract_id = sc.id
+      -- 그만둔 사람의 기록도 보여준다 (v84). al 이 INNER JOIN 이라
+      -- 그 달 기록이 있는 것만 나오므로 상태 조건이 따로 필요 없다
       WHERE sc.user_id = $1
-        AND sc.status = 'active'
         AND sc.workplace_type IN ('qr', 'manual')
         AND al.clock_out IS NOT NULL
         AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $2

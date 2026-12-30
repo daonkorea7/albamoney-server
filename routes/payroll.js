@@ -110,8 +110,14 @@ router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
         AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
       LEFT JOIN payroll_summaries ps
         ON ps.contract_id = sc.id AND ps.year = $2 AND ps.month = $3
-      WHERE w.business_id = $1 AND sc.status = 'active'
+      WHERE w.business_id = $1
       GROUP BY sc.id, u.name, w.name, sc.hourly_wage
+      -- 그만둔 사람도 **그 달 근무가 있으면** 보여준다 (v84)
+      -- status='active' 만 보면, 12월 중순에 그만둔 사람의 12월 수입이
+      -- 아직 못 받은 돈인데도 화면에서 사라진다. 다음 달이 되면 그 달
+      -- 근무가 없어 자연히 빠진다. (sc.id 가 PK 라 HAVING 에서 sc.* 를 쓸 수 있다)
+      -- 이미 명세서가 나간 사람도 남겨 둔다(회수할 수 있어야 하므로)
+      HAVING sc.status = 'active' OR COUNT(al.id) > 0 OR COUNT(ps.contract_id) > 0
       ORDER BY u.name ASC, w.name ASC
     `, [business_id, y, m]);
 
