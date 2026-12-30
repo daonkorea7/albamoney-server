@@ -41,6 +41,18 @@ router.get('/list/:business_id', mustOwnBusiness(), async (req, res) => {
             AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(YEAR FROM (now() AT TIME ZONE 'Asia/Seoul'))
         ) AS month_hours,
         (
+          -- 이번 달 급여. **앱이 시간 × 시급으로 곱하면 안 된다** (v83)
+          -- 기록마다 그때의 시급이 박혀 있어(v81), 시급을 올리면 지난
+          -- 근무까지 새 시급으로 계산돼 홈·급여 탭과 숫자가 갈린다.
+          SELECT ${SUM_PAID_AMOUNT}
+          FROM attendance_logs al
+          WHERE al.contract_id = sc.id
+            AND al.clock_out IS NOT NULL
+            AND al.status = 'approved'
+            AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(MONTH FROM (now() AT TIME ZONE 'Asia/Seoul'))
+            AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = EXTRACT(YEAR FROM (now() AT TIME ZONE 'Asia/Seoul'))
+        ) AS month_gross,
+        (
           -- 지금 근무중 = 오늘(한국시간) 승인된 출근 기록인데 아직 퇴근을 안 찍은 것.
           -- 날짜·상태 조건이 없으면 몇 달 전 미퇴근 기록 하나로 계속 근무중이 된다.
           SELECT COUNT(*)
