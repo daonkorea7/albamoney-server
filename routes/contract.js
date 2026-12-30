@@ -4,7 +4,7 @@ const router = express.Router();
 const { serverError } = require('../utils/serverError');
 const { calcTax } = require("../utils/tax");
 const { mustBeContractWorker, mustBeMe, mustOwnEarning, mustOwnWorkplace, mustTouchContract } = require('../utils/ownership');
-const { parseHourlyWage, parseWorkplaceName } = require('../utils/validate');
+const { parseHourlyWage, parseWorkplaceName, parseDateString } = require('../utils/validate');
 const { SUM_PAID_AMOUNT, LOG_WAGE } = require('../utils/workHours');
 const db = require('../db');
 
@@ -32,6 +32,29 @@ function validateEarningInput(amount, delivery_count) {
     }
     if (cnt < 0) return '건수는 0 이상이어야 해요';
     if (cnt > PG_INT_MAX) return '건수가 너무 커요';
+  }
+  return null;
+}
+
+// 메모 길이 제한 (v86). 전에는 무제한이라 5,000자도 그대로 들어갔다
+function checkMemo(memo) {
+  if (memo === null || memo === undefined) return null;
+  if (String(memo).length > 200) return '메모는 200자까지 쓸 수 있어요.';
+  return null;
+}
+
+// 플랫폼 수입은 **플랫폼 알바처에만** 넣을 수 있다 (v86).
+// mustBeContractWorker 는 "내 계약인가" 만 보므로 시급제 알바처에도
+// 들어갔다. 들어가면 그 카드에는 금액이 뜨는데 월 합계는
+// workplace_type='platform' 으로 걸러서 안 잡힌다 — 숫자가 갈린다
+async function rejectIfNotPlatform(contract_id) {
+  const r = await db.query(
+    "SELECT workplace_type FROM staff_contracts WHERE id = $1",
+    [contract_id]
+  );
+  if (r.rows.length === 0) return '일하는 곳을 찾을 수 없어요.';
+  if (r.rows[0].workplace_type !== 'platform') {
+    return '배달·플랫폼 수입은 플랫폼 일하는 곳에만 기록할 수 있어요.';
   }
   return null;
 }
@@ -155,11 +178,22 @@ router.post('/earnings', mustBeContractWorker(), async (req, res) => {
   const { contract_id, earned_date, amount, memo, delivery_count } = req.body;
   const invalid = validateEarningInput(amount, delivery_count);
   if (invalid) return res.status(400).json({ error: invalid });
+  // 날짜·메모·알바처 종류 검증 (v86)
+  //
+  // 전에는 날짜를 아예 안 봐서, 빠뜨리거나 'abc' 를 보내면 DB 가
+  // 거부하고 앱엔 이유 없는 500 만 갔다 (v21 금액·v49 시급과 같은 함정).
+  // '2026/12/30' 처럼 형식이 달라도 PostgreSQL 이 받아 버렸다.
+  const d = parseDateString(earned_date);
+  if (!d.ok) return res.status(400).json({ message: d.message });
+  const memoErr = checkMemo(memo);
+  if (memoErr) return res.status(400).json({ message: memoErr });
+  const notPlatform = await rejectIfNotPlatform(contract_id);
+  if (notPlatform) return res.status(400).json({ message: notPlatform });
   try {
     const result = await db.query(
       `INSERT INTO platform_earnings (contract_id, earned_date, amount, memo, delivery_count)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [contract_id, earned_date, Number(amount), memo || '', normalizeCount(delivery_count)]
+      [contract_id, d.value, Number(amount), memo || '', normalizeCount(delivery_count)]
     );
     res.json({ success: true, earning: result.rows[0] });
   } catch (err) {
@@ -196,11 +230,15 @@ router.put('/earnings/:id', mustOwnEarning(), async (req, res) => {
   // 날짜도 고칠 수 있게 한다. 배달은 하루에 여러 번 적어서 날짜 착오가 잦은데,
   // 전에는 날짜를 바꾸려면 지우고 다시 넣어야 했다.
   // earned_date 를 안 보내면 COALESCE 로 기존 값을 그대로 둔다.
+  // 형식만 보면 2026-02-30 같은 없는 날짜가 통과한다 (v86)
+  let dateValue = null;
   if (earned_date !== undefined && earned_date !== null && earned_date !== '') {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(earned_date))) {
-      return res.status(400).json({ error: '날짜 형식이 올바르지 않아요 (YYYY-MM-DD)' });
-    }
+    const d = parseDateString(earned_date);
+    if (!d.ok) return res.status(400).json({ message: d.message });
+    dateValue = d.value;
   }
+  const memoErr = checkMemo(memo);
+  if (memoErr) return res.status(400).json({ message: memoErr });
   try {
     const result = await db.query(
       `UPDATE platform_earnings
@@ -212,7 +250,7 @@ router.put('/earnings/:id', mustOwnEarning(), async (req, res) => {
         memo || '',
         normalizeCount(delivery_count),
         id,
-        earned_date || null,
+        dateValue,
       ]
     );
     if (result.rows.length === 0) {
