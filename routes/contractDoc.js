@@ -204,6 +204,39 @@ router.put('/sign/:contract_id', mustBeDocWorker(), async (req, res) => {
 
     const signed = result.rows[0];
 
+    // 서명한 시급을 실제 급여 계산에도 반영한다 (v82)
+    //
+    // 🔴 계약서의 hourly_wage 와 급여를 계산하는 staff_contracts.hourly_wage
+    //    가 아무 연결 없이 따로 놀고 있었다. 사장님이 계약서에 10,320원이라
+    //    적어 서명을 받아 놓고 시급은 다른 숫자로 두면, **알바생이 동의한
+    //    금액과 실제로 계산되는 금액이 달라진다.** 그대로 임금 다툼이다.
+    //    QR 로 연결된 알바생은 시급이 0원으로 시작하므로(qr.js) 계약서만
+    //    주고받고 시급 설정을 잊으면 급여가 0원으로 계산되기도 했다.
+    //
+    //    서명은 양쪽이 합의했다는 뜻이므로 그 숫자가 이긴다. 다만
+    //    **여기서 한 번 맞출 뿐 그 뒤 인상은 자유다** — 시급을 올릴 때마다
+    //    계약서를 새로 쓰게 하면 못 쓴다.
+    //
+    //    지난 기록은 흔들리지 않는다. v81 부터 기록에 그때의 시급이
+    //    박혀 있기 때문이다(0원이던 기록은 NULL 이라 새 시급을 쓴다 —
+    //    아직 시급이 정해지지 않았던 근무이므로 그게 맞다).
+    let wageApplied = null;
+    const docWage = parseInt(signed.hourly_wage, 10) || 0;
+    if (docWage > 0 && signed.staff_contract_id) {
+      try {
+        const up = await pool.query(
+          `UPDATE staff_contracts SET hourly_wage = $1
+           WHERE id = $2 AND COALESCE(hourly_wage, 0) <> $1
+           RETURNING hourly_wage`,
+          [docWage, signed.staff_contract_id]
+        );
+        if (up.rows.length > 0) wageApplied = docWage;
+      } catch (e) {
+        // 시급을 못 맞춰도 서명 자체는 끝난 일이다. 막지 않는다
+        console.warn('서명 시급 반영 실패:', e.message);
+      }
+    }
+
     // 서명했는데 사장님이 모르면 계약이 끝났는지 확인하러 매번 들어와야 한다.
     const owner = await pool.query(
       'SELECT owner_id FROM businesses WHERE id = $1',
@@ -228,7 +261,10 @@ router.put('/sign/:contract_id', mustBeDocWorker(), async (req, res) => {
     res.json({
       success: true,
       contract: signed,
-      message: '서명이 완료됐어요',
+      wage_applied: wageApplied,
+      message: wageApplied
+        ? `서명이 완료됐어요. 시급 ${wageApplied.toLocaleString()}원이 적용돼요.`
+        : '서명이 완료됐어요',
     });
   } catch (err) {
     console.error('계약서 서명 에러:', err);

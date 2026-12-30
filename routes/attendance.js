@@ -228,7 +228,7 @@ router.post('/checkin', mustTouchContract(), async (req, res) => {
          scheduled_clock_in, scheduled_clock_out,
          billable_clock_in, is_late, hourly_wage)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-               (SELECT hourly_wage FROM staff_contracts WHERE id = $1))
+               (SELECT NULLIF(hourly_wage, 0) FROM staff_contracts WHERE id = $1))
        RETURNING *`,
       [contract_id, clockInTime, method || 'manual', checkinStatus.status,
        scheduled_in, scheduled_out, 
@@ -648,7 +648,7 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
              billable_clock_in = $6, billable_clock_out = $7,
              is_late = $8, is_early_leave = $9, is_overtime = $10,
              break_minutes = $11,
-             hourly_wage = (SELECT hourly_wage FROM staff_contracts WHERE id = $13)
+             hourly_wage = (SELECT NULLIF(hourly_wage, 0) FROM staff_contracts WHERE id = $13)
          WHERE id = $12 RETURNING *`,
         [clockIn, clockOut, finalStatus,
          scheduled_in, scheduled_out,
@@ -664,7 +664,7 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
            billable_clock_in, billable_clock_out,
            is_late, is_early_leave, is_overtime, break_minutes, hourly_wage)
          VALUES ($1, $2, $3, 'manual', $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                 (SELECT hourly_wage FROM staff_contracts WHERE id = $1))
+                 (SELECT NULLIF(hourly_wage, 0) FROM staff_contracts WHERE id = $1))
          RETURNING *`,
         [contract_id, clockIn, clockOut, finalStatus,
          scheduled_in, scheduled_out,

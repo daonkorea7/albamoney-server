@@ -222,10 +222,35 @@ router.put('/wage/:contract_id', mustOwnContract(), async (req, res) => {
       });
     }
 
+    // 서명된 근로계약서에 다른 시급이 적혀 있으면 알려 준다 (v82)
+    //
+    // 막지는 않는다 — 시급 인상은 정당하고, 올릴 때마다 계약서를 새로
+    // 쓰게 하면 못 쓴다. 다만 **알바생이 서명한 금액과 다르다는 사실은
+    // 사장님이 알아야 한다.** 모르고 낮춰 두면 그대로 임금 다툼이다.
+    let signedWage = null;
+    try {
+      const doc = await pool.query(
+        `SELECT hourly_wage FROM employment_contracts
+         WHERE staff_contract_id = $1 AND status = 'signed'
+           AND COALESCE(hourly_wage, 0) > 0
+         ORDER BY signed_at DESC NULLS LAST LIMIT 1`,
+        [contract_id]
+      );
+      if (doc.rows.length > 0) {
+        const w = parseInt(doc.rows[0].hourly_wage, 10) || 0;
+        if (w > 0 && w !== wage) signedWage = w;
+      }
+    } catch (e) {
+      console.warn('계약서 시급 조회 실패:', e.message);
+    }
+
     res.json({
       success: true,
       contract: result.rows[0],
-      message: '시급이 설정됐어요',
+      signed_contract_wage: signedWage,
+      message: signedWage
+        ? `시급이 ${wage.toLocaleString()}원으로 설정됐어요.\n서명된 근로계약서에는 ${signedWage.toLocaleString()}원으로 적혀 있어요.`
+        : `시급이 ${wage.toLocaleString()}원으로 설정됐어요`,
     });
   } catch (err) {
     console.error('알바생 시급 변경 에러:', err);
