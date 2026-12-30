@@ -5,6 +5,7 @@ const { serverError } = require('../utils/serverError');
 const { calcTax } = require("../utils/tax");
 const { mustBeContractWorker, mustBeMe, mustOwnEarning, mustOwnWorkplace, mustTouchContract } = require('../utils/ownership');
 const { parseHourlyWage, parseWorkplaceName } = require('../utils/validate');
+const { SUM_PAID_AMOUNT, LOG_WAGE } = require('../utils/workHours');
 const db = require('../db');
 
 // ✅ 플랫폼 수입 입력값 검증
@@ -254,7 +255,8 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
         COALESCE(SUM(
           (EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
             - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
-        ), 0) as total_hours
+        ), 0) as total_hours,
+        ${SUM_PAID_AMOUNT} as total_earned
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
@@ -296,7 +298,8 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
         COALESCE(SUM(
           (EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
             - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
-        ), 0) as total_hours
+        ), 0) as total_hours,
+        ${SUM_PAID_AMOUNT} as total_earned
       FROM staff_contracts sc
       LEFT JOIN workplaces w ON sc.workplace_id = w.id
       LEFT JOIN attendance_logs al 
@@ -314,7 +317,7 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
     // 직접입력 수입 계산
     let manualTotal = 0;
     const manualList = manualResult.rows.map(row => {
-      const earned = Math.round(row.hourly_wage * row.total_hours);
+      const earned = Math.round(Number(row.total_earned) || 0);
       manualTotal += earned;
       return {
         contract_id: row.contract_id,
@@ -343,7 +346,7 @@ router.get('/income/monthly/:user_id', mustBeMe(), async (req, res) => {
     // QR 수입 계산 (attendance_mode 포함)
     let qrTotal = 0;
     const qrList = qrResult.rows.map(row => {
-      const earned = Math.round(row.hourly_wage * row.total_hours);
+      const earned = Math.round(Number(row.total_earned) || 0);
       qrTotal += earned;
       return {
         contract_id: row.contract_id,
@@ -399,7 +402,8 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
       SELECT 
         sc.id as contract_id, sc.workplace_name, sc.hourly_wage,
         COALESCE(SUM((EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0), 0) as total_hours
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0), 0) as total_hours,
+        ${SUM_PAID_AMOUNT} as total_earned
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
@@ -429,7 +433,8 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
       SELECT 
         sc.id as contract_id, sc.workplace_name, sc.hourly_wage,
         COALESCE(SUM((EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
-            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0), 0) as total_hours
+            - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0), 0) as total_hours,
+        ${SUM_PAID_AMOUNT} as total_earned
       FROM staff_contracts sc
       LEFT JOIN attendance_logs al 
         ON al.contract_id = sc.id
@@ -443,7 +448,7 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
 
     let manualTotal = 0;
     const manualList = manualResult.rows.map(row => {
-      const earned = Math.round(row.hourly_wage * row.total_hours);
+      const earned = Math.round(Number(row.total_earned) || 0);
       manualTotal += earned;
       return {
         contract_id: row.contract_id,
@@ -470,7 +475,7 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
 
     let qrTotal = 0;
     const qrList = qrResult.rows.map(row => {
-      const earned = Math.round(row.hourly_wage * row.total_hours);
+      const earned = Math.round(Number(row.total_earned) || 0);
       qrTotal += earned;
       return {
         contract_id: row.contract_id,
@@ -495,7 +500,7 @@ router.get('/income/detail/:user_id', mustBeMe(), async (req, res) => {
         al.clock_out,
         sc.workplace_name,
         sc.workplace_type AS type,
-        sc.hourly_wage,
+        ${LOG_WAGE} AS hourly_wage,
         (EXTRACT(EPOCH FROM (COALESCE(al.billable_clock_out, al.clock_out)
             - COALESCE(al.billable_clock_in, al.clock_in))) / 3600) - COALESCE(al.break_minutes, 0) / 60.0 AS hours
       FROM attendance_logs al

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
 const { calcTax } = require("../utils/tax");
+const { SUM_PAID_AMOUNT } = require('../utils/workHours');
 const { mustOwnBusiness, mustOwnContract, mustTouchContract } = require('../utils/ownership');
 const { parseHourlyWage } = require('../utils/validate');
 const pool = require('../db');
@@ -335,7 +336,7 @@ router.get('/dashboard/:business_id', mustOwnBusiness(), async (req, res) => {
         ((EXTRACT(EPOCH FROM (
           COALESCE(al.billable_clock_out, al.clock_out)
           - COALESCE(al.billable_clock_in, al.clock_in)
-        )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0) * sc.hourly_wage
+        )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0) * COALESCE(al.hourly_wage, sc.hourly_wage)
       ), 0) AS gross
       FROM attendance_logs al
       JOIN staff_contracts sc ON al.contract_id = sc.id
@@ -403,7 +404,8 @@ router.get('/payroll/:business_id', mustOwnBusiness(), async (req, res) => {
             COALESCE(al.billable_clock_out, al.clock_out)
             - COALESCE(al.billable_clock_in, al.clock_in)
           )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
-        ), 0) AS hours
+        ), 0) AS hours,
+        ${SUM_PAID_AMOUNT} AS gross
       FROM staff_contracts sc
       JOIN workplaces w ON sc.workplace_id = w.id
       JOIN users u ON sc.user_id = u.id
@@ -422,7 +424,9 @@ router.get('/payroll/:business_id', mustOwnBusiness(), async (req, res) => {
     const staff = result.rows.map((r) => {
       const hours = Math.max(0, parseFloat(r.hours) || 0);
       const wage = parseInt(r.hourly_wage, 10) || 0;
-      const raw = hours * wage;
+      // 금액은 기록마다의 시급으로 합산한 값을 쓴다 (v81).
+      // wage 는 화면에 보여줄 "지금 계약 시급" 일 뿐이다
+      const raw = Math.max(0, Number(r.gross) || 0);
       rawGross += raw;
       const gross = Math.round(raw);
       const tax = calcTax(gross);

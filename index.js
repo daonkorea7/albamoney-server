@@ -63,6 +63,23 @@ async function ensureSchema() {
   } catch (err) {
     console.error('⚠️ attendance_logs.break_minutes 확인 실패(서버는 계속 뜬다):', err.message);
   }
+
+  // 기록 당시의 시급 (v81)
+  //
+  // 🔴 급여를 계산하는 쿼리가 전부 계약의 **현재** 시급을 읽고 있었다.
+  //    사장님이 시급을 올리면 그 순간 **지난달 근무까지 새 시급으로
+  //    다시 계산됐고**, 이미 보낸 급여명세서와 어긋났다. 실제로
+  //    10,320원 → 12,000원으로 올리니 12월 합계가 54,180 → 63,000원이
+  //    되고, 발송된 5월 명세서 안에서 "시급 12,000원 × 1시간" 인데
+  //    총액은 10,320원으로 남았다 — 법적 서류인데 계산식이 안 맞는다.
+  //
+  //    NULL 을 허용한다. 옛 기록은 당시 시급을 알 길이 없어
+  //    COALESCE 로 계약 시급을 쓴다(지금까지와 같은 동작).
+  try {
+    await db.query('ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS hourly_wage INTEGER');
+  } catch (err) {
+    console.error('⚠️ attendance_logs.hourly_wage 확인 실패(서버는 계속 뜬다):', err.message);
+  }
   try {
     // 한 알바생에게 서명 대기 계약서는 한 장만. 두 장이 떠 있으면
     // 알바생은 어느 것에 서명해야 할지 알 수 없다.

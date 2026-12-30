@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { serverError } = require('../utils/serverError');
 const { calcTax } = require("../utils/tax");
+const { SUM_PAID_AMOUNT, LOG_WAGE } = require('../utils/workHours');
 const { mustBeMe, mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
@@ -10,27 +11,33 @@ const { sendPushToUser } = require('../utils/push');
 // 공통: 한 계약(contract)의 해당 월 인정시간(billable, 없으면 실제) 합계
 //  → 급여관리(/api/staff/payroll), 대시보드와 동일한 계산식
 // =========================================================
-async function getMonthlyHours(contract_id, year, month) {
+async function getMonthlyPay(contract_id, year, month) {
   const q = await db.query(`
     SELECT COALESCE(SUM(
       (EXTRACT(EPOCH FROM (
         COALESCE(al.billable_clock_out, al.clock_out)
         - COALESCE(al.billable_clock_in, al.clock_in)
       )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
-    ), 0) AS hours
+    ), 0) AS hours,
+    ${SUM_PAID_AMOUNT} AS gross
     FROM attendance_logs al
+    JOIN staff_contracts sc ON al.contract_id = sc.id
     WHERE al.contract_id = $1
       AND al.status = 'approved'
       AND al.clock_out IS NOT NULL
       AND EXTRACT(YEAR FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $2
       AND EXTRACT(MONTH FROM (al.clock_in AT TIME ZONE 'Asia/Seoul')) = $3
   `, [contract_id, year, month]);
-  return Math.max(0, parseFloat(q.rows[0].hours) || 0);
+  return {
+    hours: Math.max(0, parseFloat(q.rows[0].hours) || 0),
+    gross: Math.max(0, Math.round(Number(q.rows[0].gross) || 0)),
+  };
 }
 
-function calcPay(hours, hourly_wage) {
+// gross 는 기록마다의 시급으로 합산한 값이다 (v81). hourly_wage 는
+// 화면에 보여줄 "지금 계약 시급" 일 뿐 금액 계산에 쓰지 않는다
+function calcPay(hours, hourly_wage, gross) {
   const wage = parseInt(hourly_wage, 10) || 0;
-  const gross = Math.round(hours * wage);
   const tax = calcTax(gross);
   return {
     wage,
@@ -90,6 +97,7 @@ router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
             - COALESCE(al.billable_clock_in, al.clock_in)
           )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0
         ), 0) AS hours,
+        ${SUM_PAID_AMOUNT} AS gross,
         MAX(ps.sent_at) AS sent_at
       FROM staff_contracts sc
       JOIN workplaces w ON sc.workplace_id = w.id
@@ -113,7 +121,7 @@ router.get('/owner-list/:business_id', mustOwnBusiness(), async (req, res) => {
 
     const staff = result.rows.map((r) => {
       const hours = Math.max(0, parseFloat(r.hours) || 0);
-      const p = calcPay(hours, r.hourly_wage);
+      const p = calcPay(hours, r.hourly_wage, Math.max(0, Math.round(Number(r.gross) || 0)));
       grossSum += p.gross;
       taxSum += p.tax;
       const sent = !!r.sent_at;
@@ -183,8 +191,8 @@ router.post('/send', mustOwnBusiness(), async (req, res) => {
 
       const { user_id, hourly_wage, workplace_name } = info.rows[0];
 
-      const hours = await getMonthlyHours(cid, year, month);
-      const p = calcPay(hours, hourly_wage);
+      const monthly = await getMonthlyPay(cid, year, month);
+      const p = calcPay(monthly.hours, hourly_wage, monthly.gross);
 
       // 0원 명세서는 보내지 않는다. 급여명세서는 임금을 지급할 때 주는
       // 것이라 0원이면 의미가 없고, 한 번 보내면 그 달 출퇴근 기록이
@@ -319,11 +327,13 @@ router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), asyn
         al.clock_out,
         al.billable_clock_in,
         al.billable_clock_out,
+        ${LOG_WAGE} AS log_wage,
         (EXTRACT(EPOCH FROM (
           COALESCE(al.billable_clock_out, al.clock_out)
           - COALESCE(al.billable_clock_in, al.clock_in)
         )) / 3600) - COALESCE(al.break_minutes, 0) / 60.0 AS hours
       FROM attendance_logs al
+      JOIN staff_contracts sc ON al.contract_id = sc.id
       WHERE al.contract_id = $1
         AND al.status = 'approved'
         AND al.clock_out IS NOT NULL
@@ -339,7 +349,7 @@ router.get('/worker-detail/:contract_id/:year/:month', mustTouchContract(), asyn
         clock_in: r.billable_clock_in || r.clock_in,
         clock_out: r.billable_clock_out || r.clock_out,
         hours: Math.round(hours * 100) / 100,
-        pay: Math.round(hours * wage),
+        pay: Math.round(hours * (parseInt(r.log_wage, 10) || wage)),
       };
     });
 
