@@ -4,6 +4,7 @@ const { serverError } = require('../utils/serverError');
 const { mustBeMe, mustTouchContract, mustOwnBusiness, mustTouchEmploymentDoc, mustBeDocWorker } = require('../utils/ownership');
 const pool = require('../db');
 const { sendPushToUser } = require('../utils/push');
+const { parseOwnerNote } = require('../utils/validate');
 
 // =========================================================
 // 근로계약서 발송·서명 API (employment_contracts 테이블)
@@ -375,6 +376,12 @@ router.delete('/:contract_id', mustTouchEmploymentDoc('contract_id'), async (req
   try {
     const { contract_id } = req.params;
 
+    // 회수 사유 (v90). DELETE 본문은 중간 단계에서 흘릴 수 있어 쿼리도 본다
+    const rawNote =
+      req.body?.owner_note !== undefined ? req.body.owner_note : req.query.owner_note;
+    const note = parseOwnerNote(rawNote);
+    if (!note.ok) return res.status(400).json({ success: false, message: note.message });
+
     const r = await pool.query(`
       SELECT ec.id, ec.status, ec.worker_user_id, ec.workplace_name, b.owner_id
       FROM employment_contracts ec
@@ -408,7 +415,11 @@ router.delete('/:contract_id', mustTouchEmploymentDoc('contract_id'), async (req
     try {
       await sendPushToUser(pool, doc.worker_user_id, {
         title: '📄 근로계약서가 회수됐어요',
-        body: `${doc.workplace_name || '일하는 곳'}에서 보낸 계약서를 사장님이 거뒀어요`,
+        // 사유를 적었으면 그대로 싣는다. 법적 문서가 말없이 사라지면
+        // 알바생은 왜인지 물을 곳도 없다 (v90)
+        body: note.value
+          ? `${doc.workplace_name || '일하는 곳'} · ${note.value}`
+          : `${doc.workplace_name || '일하는 곳'}에서 보낸 계약서를 사장님이 거뒀어요`,
         data: { type: 'contract_deleted', screen: 'worker/documents' },
       });
     } catch (e) {

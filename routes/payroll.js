@@ -6,6 +6,7 @@ const { SUM_PAID_AMOUNT } = require('../utils/workHours');
 const { mustBeMe, mustOwnBusiness, mustTouchContract } = require('../utils/ownership');
 const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
+const { parseOwnerNote } = require('../utils/validate');
 
 // =========================================================
 // 공통: 한 계약(contract)의 해당 월 인정시간(billable, 없으면 실제) 합계
@@ -413,6 +414,12 @@ router.delete('/send/:business_id/:contract_id/:year/:month', mustOwnBusiness(),
     const year = Number(req.params.year);
     const month = Number(req.params.month);
 
+    // 회수 사유 (v90). DELETE 본문은 중간 단계에서 흘릴 수 있어 쿼리도 본다
+    const rawNote =
+      req.body?.owner_note !== undefined ? req.body.owner_note : req.query.owner_note;
+    const note = parseOwnerNote(rawNote);
+    if (!note.ok) return res.status(400).json({ success: false, message: note.message });
+
     if (!Number.isInteger(year) || year < 2000 || year > 2200 ||
         !Number.isInteger(month) || month < 1 || month > 12) {
       return res.status(400).json({ success: false, message: '연월이 올바르지 않아요.' });
@@ -448,7 +455,11 @@ router.delete('/send/:business_id/:contract_id/:year/:month', mustOwnBusiness(),
     try {
       await sendPushToUser(db, info.rows[0].user_id, {
         title: '📨 급여명세서가 회수됐어요',
-        body: `${info.rows[0].workplace_name} · ${month}월 명세서를 사장님이 거뒀어요`,
+        // 사유를 적었으면 그대로 싣는다. 돈이 걸린 문서가 말없이
+        // 사라지면 알바생은 왜인지 물을 곳도 없다 (v90)
+        body: note.value
+          ? `${info.rows[0].workplace_name} ${month}월 · ${note.value}`
+          : `${info.rows[0].workplace_name} · ${month}월 명세서를 사장님이 거뒀어요`,
         data: { type: 'payslip_deleted', screen: 'worker/payslip' },
       });
     } catch (e) {
