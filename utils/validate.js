@@ -151,12 +151,13 @@ const MAX_NOTE_LEN = 100;
 function parseNote(input) {
   if (input === undefined || input === null) return { ok: true, value: null };
   if (typeof input !== 'string') {
-    return { ok: false, message: '사유는 글자로 적어 주세요.' };
+    // 사장님 사유와 알바생 메모가 함께 쓰므로 한쪽 말투로 적지 않는다
+    return { ok: false, message: '글자로 적어 주세요.' };
   }
   const note = input.trim();
   if (!note) return { ok: true, value: null };
   if (note.length > MAX_NOTE_LEN) {
-    return { ok: false, message: `사유는 ${MAX_NOTE_LEN}자까지 적을 수 있어요.` };
+    return { ok: false, message: `${MAX_NOTE_LEN}자까지 적을 수 있어요.` };
   }
   return { ok: true, value: note };
 }
