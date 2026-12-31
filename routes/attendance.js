@@ -502,7 +502,11 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
       if (status === 'approved') {
         await sendPushToUser(db, parties.worker_id, {
           title: `✅ ${action} 승인됐어요`,
-          body: `${parties.workplace_name}의 ${action} 요청이 승인됐어요`,
+          // 시간을 바꿔 승인했으면 사유를 그대로 싣는다. 급여가 실제로
+          // 찍은 시각과 달라지는 일이라 알림만 보고도 알 수 있어야 한다 (v90)
+          body: note.value
+            ? `${parties.workplace_name} · ${note.value}`
+            : `${parties.workplace_name}의 ${action} 요청이 승인됐어요`,
           data: {
             type: 'attendance_approved',
             attendance_id: saved.id,
