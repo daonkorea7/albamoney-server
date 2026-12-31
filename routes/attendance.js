@@ -8,7 +8,7 @@ const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
 const { kstToday, nextDay } = require('../utils/kst');
 const { isPayslipSent, payslipSentMessage } = require('../utils/payrollLock');
-const { parseDateString, parseTimeString, parseBreakMinutes } = require('../utils/validate');
+const { parseDateString, parseTimeString, parseBreakMinutes, parseOwnerNote } = require('../utils/validate');
 
 // =========================================================
 // 🆕 [v10] shift_id로 예정 시간 가져오기
@@ -423,8 +423,14 @@ router.get('/:contract_id', mustTouchContract(), async (req, res) => {
 
 // ✅ 수동 출퇴근 승인/거절 (v10: 시간 결정 옵션 추가)
 router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
-  const { status, clock_in_decision, clock_out_decision } = req.body;
+  const { status, clock_in_decision, clock_out_decision, owner_note } = req.body;
   try {
+    // 사장님이 남기는 사유 한 줄 (v90). 적지 않아도 된다
+    const note = parseOwnerNote(owner_note);
+    if (!note.ok) {
+      return res.status(400).json({ error: 'BAD_INPUT', message: note.message });
+    }
+
     const logResult = await db.query(
       `SELECT contract_id, clock_in, clock_out,
               scheduled_clock_in, scheduled_clock_out,
@@ -468,13 +474,15 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
     }
 
     const result = await db.query(
-      `UPDATE attendance_logs 
-       SET status = $1, 
-           billable_clock_in = $2, 
-           billable_clock_out = $3 
-       WHERE id = $4 
-       RETURNING *`,
-      [status, billableIn, billableOut, req.params.id]
+      `UPDATE attendance_logs
+          SET status = $1,
+              billable_clock_in = $2,
+              billable_clock_out = $3,
+              -- 안 보내면 기존 사유를 지우지 않는다 (v90)
+              owner_note = COALESCE($5, owner_note)
+        WHERE id = $4
+        RETURNING *`,
+      [status, billableIn, billableOut, req.params.id, note.value]
     );
 
     const saved = result.rows[0];
@@ -500,7 +508,11 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
       } else if (status === 'rejected') {
         await sendPushToUser(db, parties.worker_id, {
           title: `❌ ${action} 요청이 거절됐어요`,
-          body: `${parties.workplace_name}의 ${action} 요청이 거절됐어요`,
+          // 사유를 적었으면 그대로 싣는다. 알림만 보고도 왜인지 알 수 있어야
+          // 알바생이 카톡·전화로 되묻지 않는다 (v90)
+          body: note.value
+            ? `${parties.workplace_name} · ${note.value}`
+            : `${parties.workplace_name}의 ${action} 요청이 거절됐어요`,
           data: {
             type: 'attendance_rejected',
             attendance_id: saved.id,
@@ -785,6 +797,14 @@ router.get('/pending/:business_id', mustOwnBusiness(), async (req, res) => {
 router.delete('/:id', mustTouchAttendance(), async (req, res) => {
   const id = Number(req.params.id);
   try {
+    // 사장님이 남기는 사유 한 줄 (v90).
+    // 행이 사라지므로 저장할 데가 없다 — 알림에만 싣는다
+    const note = parseOwnerNote(
+      req.body?.owner_note !== undefined ? req.body.owner_note : req.query.owner_note
+    );
+    if (!note.ok) {
+      return res.status(400).json({ success: false, message: note.message });
+    }
     const logQ = await db.query(
       `SELECT al.id, al.status, al.clock_in,
               sc.id AS contract_id, sc.user_id AS worker_id, sc.workplace_id,
@@ -831,7 +851,11 @@ router.delete('/:id', mustTouchAttendance(), async (req, res) => {
       const dateLabel = `${log.kst_month}.${log.kst_day}`;
       await sendPushToUser(db, parties.worker_id, {
         title: '🗑 출퇴근 기록이 삭제됐어요',
-        body: `${parties.workplace_name}의 ${dateLabel} 기록을 사장님이 지웠어요`,
+        // 사유를 적었으면 그대로 싣는다 (v90). 급여에서 빠지는 일이라
+        // 왜인지 모르고 넘어가면 그대로 임금 다툼이 된다
+        body: note.value
+          ? `${parties.workplace_name} ${dateLabel} · ${note.value}`
+          : `${parties.workplace_name}의 ${dateLabel} 기록을 사장님이 지웠어요`,
         data: {
           type: 'attendance_deleted',
           contract_id: log.contract_id,

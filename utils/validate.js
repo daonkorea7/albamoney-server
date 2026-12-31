@@ -136,12 +136,38 @@ function parseMaxWorkers(input) {
   return { ok: true, value: n };
 }
 
+/**
+ * 사장님이 남기는 사유 한 줄 (v90)
+ *
+ * 거절·삭제처럼 **알바생의 임금이 걸린 동작**에 왜 그랬는지를 적는다.
+ * 전에는 "❌ 출근 요청이 거절됐어요" 만 가서 알바생이 이유를 알 길이
+ * 없었고, 물어보려면 앱 밖(카톡·전화)으로 나가야 했다.
+ *
+ * **적지 않아도 된다.** 필수로 만들면 귀찮아서 "." 만 찍게 된다 —
+ * 그러면 칸은 채워지는데 뜻은 없는, v32 가짜 "신고 완료" 와 같은 꼴이 된다.
+ * 빈 값은 null 로 정규화한다(저장도 알림도 하지 않는다).
+ */
+const MAX_NOTE_LEN = 100;
+function parseOwnerNote(input) {
+  if (input === undefined || input === null) return { ok: true, value: null };
+  if (typeof input !== 'string') {
+    return { ok: false, message: '사유는 글자로 적어 주세요.' };
+  }
+  const note = input.trim();
+  if (!note) return { ok: true, value: null };
+  if (note.length > MAX_NOTE_LEN) {
+    return { ok: false, message: `사유는 ${MAX_NOTE_LEN}자까지 적을 수 있어요.` };
+  }
+  return { ok: true, value: note };
+}
+
 module.exports = {
   parseHourlyWage, MAX_HOURLY_WAGE,
   parseWorkplaceName, MAX_NAME_LEN,
   parseDateString, parseTimeString,
   parseBreakMinutes,
   parseShiftName, parseShiftTime, parseMaxWorkers,
+  parseOwnerNote, MAX_NOTE_LEN,
 };
 
 /**

@@ -80,6 +80,16 @@ async function ensureSchema() {
   } catch (err) {
     console.error('⚠️ attendance_logs.hourly_wage 확인 실패(서버는 계속 뜬다):', err.message);
   }
+  // 사장님이 거절·시간조정에 남기는 사유 한 줄 (v90)
+  //
+  // 🔴 전에는 "❌ 출근 요청이 거절됐어요" 만 가고 이유를 적는 칸이
+  //    서버·앱 어디에도 없었다. 알바생은 왜 거절됐는지 알 길이 없어
+  //    앱 밖(카톡·전화)으로 물어보러 나가야 했다. 임금이 걸린 일이다.
+  try {
+    await db.query('ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS owner_note TEXT');
+  } catch (err) {
+    console.error('⚠️ attendance_logs.owner_note 확인 실패(서버는 계속 뜬다):', err.message);
+  }
   try {
     // 한 알바생에게 서명 대기 계약서는 한 장만. 두 장이 떠 있으면
     // 알바생은 어느 것에 서명해야 할지 알 수 없다.
