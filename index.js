@@ -87,6 +87,8 @@ async function ensureSchema() {
   //    앱 밖(카톡·전화)으로 물어보러 나가야 했다. 임금이 걸린 일이다.
   try {
     await db.query('ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS owner_note TEXT');
+    // 알바생이 요청할 때 남기는 한 줄 (v90)
+    await db.query('ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS worker_note TEXT');
   } catch (err) {
     console.error('⚠️ attendance_logs.owner_note 확인 실패(서버는 계속 뜬다):', err.message);
   }

@@ -148,7 +148,7 @@ function parseMaxWorkers(input) {
  * 빈 값은 null 로 정규화한다(저장도 알림도 하지 않는다).
  */
 const MAX_NOTE_LEN = 100;
-function parseOwnerNote(input) {
+function parseNote(input) {
   if (input === undefined || input === null) return { ok: true, value: null };
   if (typeof input !== 'string') {
     return { ok: false, message: '사유는 글자로 적어 주세요.' };
@@ -167,7 +167,9 @@ module.exports = {
   parseDateString, parseTimeString,
   parseBreakMinutes,
   parseShiftName, parseShiftTime, parseMaxWorkers,
-  parseOwnerNote, MAX_NOTE_LEN,
+  // 사장님 사유와 알바생 메모는 같은 규칙을 쓴다 (v90)
+  parseNote, parseOwnerNote: parseNote, parseWorkerNote: parseNote,
+  MAX_NOTE_LEN,
 };
 
 /**

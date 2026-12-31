@@ -8,7 +8,10 @@ const db = require('../db');
 const { sendPushToUser } = require('../utils/push');
 const { kstToday, nextDay } = require('../utils/kst');
 const { isPayslipSent, payslipSentMessage } = require('../utils/payrollLock');
-const { parseDateString, parseTimeString, parseBreakMinutes, parseOwnerNote } = require('../utils/validate');
+const {
+  parseDateString, parseTimeString, parseBreakMinutes,
+  parseOwnerNote, parseWorkerNote,
+} = require('../utils/validate');
 
 // =========================================================
 // 🆕 [v10] shift_id로 예정 시간 가져오기
@@ -261,7 +264,7 @@ router.post('/checkin', mustTouchContract(), async (req, res) => {
 
 // ✅ 퇴근 체크
 router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
-  const { clock_out, clock_out_time, status, method, qr_code } = req.body;
+  const { clock_out, clock_out_time, status, method, qr_code, worker_note } = req.body;
   try {
     let clockOutTime;
     if (clock_out_time) {
@@ -348,26 +351,34 @@ router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
       finalStatus = 'pending'; // 수동 퇴근은 승인이 필요하다
     }
 
+    // 알바생이 퇴근을 요청하며 남기는 한 줄 (v90)
+    const wnote = parseWorkerNote(worker_note);
+    if (!wnote.ok) return res.status(400).json({ error: 'BAD_INPUT', message: wnote.message });
+    // 사장님이 대신 찍을 때는 받지 않는다 — 요청하는 사람의 말이다
+    const wnoteValue = askedByOwner ? null : wnote.value;
+
     let result;
     if (finalStatus) {
       result = await db.query(
         `UPDATE attendance_logs 
          SET clock_out = $1, billable_clock_in = $2, billable_clock_out = $3, 
-             status = $4, is_late = $5, is_early_leave = $6, is_overtime = $7
+             status = $4, is_late = $5, is_early_leave = $6, is_overtime = $7,
+             worker_note = COALESCE($9::text, worker_note)
          WHERE id = $8 RETURNING *`,
         [clockOutTime, billable.billable_in, billable.billable_out, 
          finalStatus, billable.is_late, billable.is_early_leave, billable.is_overtime,
-         req.params.id]
+         req.params.id, wnoteValue]
       );
     } else {
       result = await db.query(
         `UPDATE attendance_logs 
          SET clock_out = $1, billable_clock_in = $2, billable_clock_out = $3,
-             is_late = $4, is_early_leave = $5, is_overtime = $6
+             is_late = $4, is_early_leave = $5, is_overtime = $6,
+             worker_note = COALESCE($8::text, worker_note)
          WHERE id = $7 RETURNING *`,
         [clockOutTime, billable.billable_in, billable.billable_out, 
          billable.is_late, billable.is_early_leave, billable.is_overtime,
-         req.params.id]
+         req.params.id, wnoteValue]
       );
     }
 
@@ -378,7 +389,11 @@ router.put('/checkout/:id', mustTouchAttendance(), async (req, res) => {
       if (parties && parties.owner_id) {
         await sendPushToUser(db, parties.owner_id, {
           title: `🔴 ${parties.worker_name}님 퇴근 승인 요청`,
-          body: `${parties.workplace_name}에서 퇴근 요청이 왔어요`,
+          // 알바생이 한 줄 남겼으면 알림에서 바로 보인다 (v90).
+          // 왜 이 시간인지 알면 승인이 빨라진다
+          body: wnoteValue
+            ? `${parties.workplace_name} · ${wnoteValue}`
+            : `${parties.workplace_name}에서 퇴근 요청이 왔어요`,
           data: {
             type: 'checkout_request',
             attendance_id: saved.id,
@@ -544,11 +559,17 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
 
 // ✅ 날짜+시간 지정 출퇴근 저장 (수동 출퇴근 요청도 여기로 옴)
 router.post('/save-day', mustTouchContract(), async (req, res) => {
-  const { contract_id, date, clock_in_time, clock_out_time, status, break_minutes } = req.body;
+  const {
+    contract_id, date, clock_in_time, clock_out_time, status, break_minutes, worker_note,
+  } = req.body;
   try {
     if (!clock_in_time) {
       return res.status(400).json({ error: 'BAD_INPUT', message: '출근 시간을 입력해 주세요.' });
     }
+
+    // 알바생이 요청하며 남기는 한 줄 (v90)
+    const wnote = parseWorkerNote(worker_note);
+    if (!wnote.ok) return res.status(400).json({ error: 'BAD_INPUT', message: wnote.message });
 
     // 휴게시간 (v78). 전에는 앱이 화면에서만 빼고 서버엔 안 보냈다.
     const brk = parseBreakMinutes(break_minutes);
@@ -671,13 +692,16 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
              billable_clock_in = $6, billable_clock_out = $7,
              is_late = $8, is_early_leave = $9, is_overtime = $10,
              break_minutes = $11,
+             -- 사장님이 대신 올릴 때는 받지 않는다. 이건 **요청하는
+             -- 사람의 말**이지 사장님 사유가 아니다 (v90)
+             worker_note = COALESCE($14::text, worker_note),
              hourly_wage = (SELECT NULLIF(hourly_wage, 0) FROM staff_contracts WHERE id = $13)
          WHERE id = $12 RETURNING *`,
         [clockIn, clockOut, finalStatus,
          scheduled_in, scheduled_out,
          billable.billable_in, billable.billable_out,
          billable.is_late, billable.is_early_leave, billable.is_overtime,
-         brk, existing.rows[0].id, contract_id]
+         brk, existing.rows[0].id, contract_id, askedByOwner ? null : wnote.value]
       );
     } else {
       result = await db.query(
@@ -685,14 +709,15 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
           (contract_id, clock_in, clock_out, method, status,
            scheduled_clock_in, scheduled_clock_out,
            billable_clock_in, billable_clock_out,
-           is_late, is_early_leave, is_overtime, break_minutes, hourly_wage)
-         VALUES ($1, $2, $3, 'manual', $4, $5, $6, $7, $8, $9, $10, $11, $12,
+           is_late, is_early_leave, is_overtime, break_minutes, worker_note, hourly_wage)
+         VALUES ($1, $2, $3, 'manual', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
                  (SELECT NULLIF(hourly_wage, 0) FROM staff_contracts WHERE id = $1))
          RETURNING *`,
         [contract_id, clockIn, clockOut, finalStatus,
          scheduled_in, scheduled_out,
          billable.billable_in, billable.billable_out,
-         billable.is_late, billable.is_early_leave, billable.is_overtime, brk]
+         billable.is_late, billable.is_early_leave, billable.is_overtime, brk,
+         askedByOwner ? null : wnote.value]
       );
     }
 
@@ -706,9 +731,14 @@ router.post('/save-day', mustTouchContract(), async (req, res) => {
         const title = isCheckout 
           ? `🔴 ${parties.worker_name}님 퇴근 승인 요청`
           : `🔴 ${parties.worker_name}님 출근 승인 요청`;
-        const body = isCheckout
-          ? `${parties.workplace_name}에서 퇴근 요청이 왔어요`
-          : `${parties.workplace_name}에서 출근 요청이 왔어요`;
+        // 알바생이 한 줄 남겼으면 그걸 보여 준다 (v90).
+        // 왜 이 시간인지 알면 사장님이 승인하기 쉽다
+        const body =
+          !askedByOwner && wnote.value
+            ? `${parties.workplace_name} · ${wnote.value}`
+            : isCheckout
+            ? `${parties.workplace_name}에서 퇴근 요청이 왔어요`
+            : `${parties.workplace_name}에서 출근 요청이 왔어요`;
 
         await sendPushToUser(db, parties.owner_id, {
           title,
@@ -741,6 +771,7 @@ router.get('/pending/:business_id', mustOwnBusiness(), async (req, res) => {
         al.scheduled_clock_in, al.scheduled_clock_out,
         al.billable_clock_in, al.billable_clock_out,
         al.is_late, al.is_early_leave, al.is_overtime,
+        al.worker_note,
         u.name AS worker_name, u.phone AS worker_phone,
         w.name AS workplace_name,
         -- 승인 확인창 금액은 그 기록의 시급으로 (v81)
