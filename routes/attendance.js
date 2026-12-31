@@ -478,8 +478,13 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
           SET status = $1,
               billable_clock_in = $2,
               billable_clock_out = $3,
-              -- 안 보내면 기존 사유를 지우지 않는다 (v90)
-              owner_note = COALESCE($5, owner_note)
+              -- 상태가 바뀌면(거절→승인 등) 사유도 새로 쓴다. 섞이면
+              -- **거절 사유가 조정 사유로 둔갑한다**. 같은 상태로 다시
+              -- 부를 때만 안 보낸 사유를 지키지 않는다 (v90)
+              -- SET 절의 status 는 **바뀌기 전** 값이다
+              owner_note = CASE WHEN status IS DISTINCT FROM $1
+                                THEN $5
+                                ELSE COALESCE($5, owner_note) END
         WHERE id = $4
         RETURNING *`,
       [status, billableIn, billableOut, req.params.id, note.value]
