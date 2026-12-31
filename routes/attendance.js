@@ -432,7 +432,7 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
     }
 
     const logResult = await db.query(
-      `SELECT contract_id, clock_in, clock_out,
+      `SELECT contract_id, clock_in, clock_out, status, owner_note,
               scheduled_clock_in, scheduled_clock_out,
               billable_clock_in, billable_clock_out,
               is_late, is_early_leave, is_overtime,
@@ -458,6 +458,14 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
       });
     }
 
+    // 상태가 바뀌면(거절→승인 등) 사유도 새로 쓴다. 안 그러면
+    // **거절 사유가 조정 사유로 둔갑한다**. 같은 상태로 다시 부를 때만
+    // 안 보낸 사유를 지킨다.
+    // ⚠️ 이걸 SQL 의 CASE 로 쓰면 500 이 난다 — 이미 읽어 둔 옛 행이
+    //    있으니 JS 에서 정하는 쪽이 단순하고 확실하다 (v90)
+    const nextNote =
+      log.status === status ? note.value ?? log.owner_note ?? null : note.value;
+
     let billableIn = log.billable_clock_in;
     let billableOut = log.billable_clock_out;
 
@@ -478,17 +486,10 @@ router.put('/approve/:id', mustApproveAttendance(), async (req, res) => {
           SET status = $1,
               billable_clock_in = $2,
               billable_clock_out = $3,
-              -- 상태가 바뀌면(거절→승인 등) 사유도 새로 쓴다. 섞이면
-              -- **거절 사유가 조정 사유로 둔갑한다**. 같은 상태로 다시
-              -- 부를 때만 안 보낸 사유를 지키지 않는다 (v90)
-              -- SET 절의 status 는 **바뀌기 전** 값이다
-              -- ::text 를 빼면 PostgreSQL 이 $5 의 타입을 못 정해 500 이 난다
-              owner_note = CASE WHEN status IS DISTINCT FROM $1
-                                THEN $5::text
-                                ELSE COALESCE($5::text, owner_note) END
+              owner_note = $5
         WHERE id = $4
         RETURNING *`,
-      [status, billableIn, billableOut, req.params.id, note.value]
+      [status, billableIn, billableOut, req.params.id, nextNote]
     );
 
     const saved = result.rows[0];
